@@ -1,0 +1,84 @@
+{
+  "env": "swm/ReacherDMControl-v0",
+  "task": "qpos_match",
+  "mujoco_version": "3.11.0",
+  "torch_version": "2.14.1+cu126",
+  "device": "cuda",
+  "ckpt_dir": "D:\\ICWM\\lewm-reacher",
+  "num_eval": 10,
+  "goal_offset": 25,
+  "eval_budget": 50,
+  "plan_config": {
+    "horizon": 5,
+    "receding_horizon": 5,
+    "action_block": 5
+  },
+  "cem_config": {
+    "num_samples": 300,
+    "n_steps": 30,
+    "topk": 30,
+    "var_scale": 1.0,
+    "batch_size": 1,
+    "seed": 42
+  },
+  "action_scaler": {
+    "mean": [
+      -0.0049420371402567895,
+      -0.0040489497465783335
+    ],
+    "std": [
+      0.575087057609044,
+      0.5772297370732361
+    ]
+  },
+  "rollout_check": {
+    "emb_mean": 0.007476717047393322,
+    "emb_std": 0.979524040222168,
+    "mse_1step_true": 0.018095821887254716,
+    "mse_1step_zero": 0.5350230813026429,
+    "mse_1step_neg": 1.3736332058906555,
+    "mse_1step_copy": 0.5645987510681152,
+    "mse_5step_true": 0.05654931478202343,
+    "mse_5step_zero": 1.3614013135433196,
+    "mse_5step_copy": 1.3740992307662965
+  },
+  "success_rate": 80.0,
+  "num_success": 8,
+  "episode_successes": [
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true
+  ],
+  "eval_episodes": [
+    5,
+    5,
+    5,
+    12,
+    25,
+    26,
+    39,
+    41,
+    46,
+    51
+  ],
+  "eval_starts": [
+    11,
+    25,
+    48,
+    6,
+    71,
+    22,
+    15,
+    61,
+    26,
+    35
+  ],
+  "eval_time_sec": 72.58867692947388
+}

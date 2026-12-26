@@ -1,0 +1,35 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# External open-source repos (cloned separately by each teammate)
+WorldModelLens/
+le-wm/
+
+# Downloaded pretrained checkpoints (large binaries; fetch from HuggingFace)
+lewm-reacher/
+lewm-cube/
+lewm-pusht/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Large regenerable datasets, banks & activation caches (exceed GitHub limits)
+artifacts/datasets/
+artifacts/banks/*.npz
+artifacts/caches/*.npz
+*.h5
+*.hdf5
+*.tar.zst
+*.zst
