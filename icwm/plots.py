@@ -3,8 +3,8 @@
 Environment-agnostic plotting utilities for WorldModelLens supporting Reacher,
 OGBench Cube, Push-T, and any action-conditioned JEPA world model:
 
-* :func:`plot_baseline_reproduction` — Baseline ``D_G``, ``theta_1``, signed alignment,
-  and held-out WAPE across perturbation scales vs. null references / paper targets.
+* :func:`plot_baseline_reproduction` — Baseline ``D_G``, ``theta_1`` (+ optional ``Top-k``),
+  signed alignment, and held-out WAPE across perturbation scales vs. null references / paper targets.
 * :func:`plot_encoder_scale_curvature` — Depth-wise cross-scale Gram fragility from
   physical pose & RGB pixels through ViT patch tokens, CLS blocks, SIGReg projector,
   and sub-pixel blur diagnostics.
@@ -154,21 +154,22 @@ def plot_baseline_reproduction(
     if reference_targets:
         rx = [i for i, k in enumerate(scale_keys) if k in reference_targets and "D_G" in reference_targets[k]]
         ry = [reference_targets[scale_keys[i]]["D_G"] for i in rx]
-        ax.scatter(
-            rx, ry, marker="*", s=130, color=PALETTE["crimson"], zorder=6,
-            label="2610.31716 target",
-        )
+        if rx:
+            ax.scatter(
+                rx, ry, marker="*", s=130, color=PALETTE["crimson"], zorder=6,
+                label="2610.31716 target",
+            )
     for xi, yi in zip(x, dg):
         ax.annotate(f"{yi:.3f}", (xi, yi), textcoords="offset points", xytext=(0, -17),
                     ha="center", fontsize=8.8, fontweight="bold", color=PALETTE["blue"])
     ax.set_xticks(x)
     ax.set_xticklabels([f"ε = {lbl}" for lbl in scale_labels])
     ax.set_ylabel("Normalized Gram Discrepancy  $D_G$  ↓")
-    ax.set_ylim(0, max(d_rot) * 1.18)
+    ax.set_ylim(0, max(0.1, max(d_rot), max(d_shuf), max(dg)) * 1.18)
     ax.set_title("A. Gram Discrepancy vs. Null Baselines")
     ax.legend(loc="lower left", fontsize=8.2)
 
-    # Panel B: Top-1 Principal Angle & Signed Jacobian Alignment
+    # Panel B: Top-1 Principal Angle (+ optional Top-2) & Signed Jacobian Alignment
     ax = axes[1]
     th = [scales_dict[k]["theta1_median_deg"] for k in scale_keys]
     th_ci = [scales_dict[k]["theta1_ci95_deg"] for k in scale_keys]
@@ -179,17 +180,25 @@ def plot_baseline_reproduction(
         x, th, yerr=_ci_err(th, th_ci), fmt="-o", color=PALETTE["orange"],
         linewidth=2.3, markersize=7, capsize=4, label="Top-1 angle $\\theta_1$ (°) ↓",
     )
+    has_topk = all(
+        "topk_angle_median_deg" in scales_dict[k] and scales_dict[k]["topk_angle_median_deg"] is not None
+        for k in scale_keys
+    )
+    if has_topk:
+        tk = [scales_dict[k]["topk_angle_median_deg"] for k in scale_keys]
+        ax.plot(x, tk, "-.^", color=PALETTE["amber"], linewidth=1.8, markersize=5.5, label="Top-2 max angle (°) ↓")
     if reference_targets:
         rx = [i for i, k in enumerate(scale_keys) if k in reference_targets and "theta1_deg" in reference_targets[k]]
         ry = [reference_targets[scale_keys[i]]["theta1_deg"] for i in rx]
-        ax.scatter(rx, ry, marker="*", s=130, color=PALETTE["crimson"], zorder=6, label="2610.31716 $\\theta_1$")
+        if rx:
+            ax.scatter(rx, ry, marker="*", s=130, color=PALETTE["crimson"], zorder=6, label="2610.31716 $\\theta_1$")
     for xi, yi in zip(x, th):
         ax.annotate(f"{yi:.1f}°", (xi, yi), textcoords="offset points", xytext=(0, -17),
                     ha="center", fontsize=8.8, fontweight="bold", color=PALETTE["orange"])
     ax.set_xticks(x)
     ax.set_xticklabels([f"ε = {lbl}" for lbl in scale_labels])
-    ax.set_ylabel("Top-1 Eigenvector Angle  $\\theta_1$ (°) ↓", color=PALETTE["orange"])
-    ax.set_ylim(0, max(th) * 1.32)
+    ax.set_ylabel("Principal Angle (°) ↓", color=PALETTE["orange"])
+    ax.set_ylim(0, max(1.0, max(th)) * 1.32)
 
     ax2 = ax.twinx()
     ax2.spines["top"].set_visible(False)
@@ -197,7 +206,8 @@ def plot_baseline_reproduction(
     l2 = ax2.plot(x, cos_s, "--s", color=PALETTE["teal"], linewidth=2.0, markersize=6, label="Signed $\\cos_{\\mathrm{signed}}$ ↑")
     l3 = ax2.plot(x, c1_s, ":^", color=PALETTE["purple"], linewidth=2.0, markersize=6, label="Top-eig signed $c_1$ ↑")
     ax2.set_ylabel("Signed Jacobian Cosine ↑", color=PALETTE["teal"])
-    ax2.set_ylim(0.55, 1.05)
+    min_c = min(min(cos_s), min(c1_s))
+    ax2.set_ylim(min(-0.1, min_c - 0.15) if min_c < 0.55 else 0.55, 1.05)
 
     handles1, labels1 = ax.get_legend_handles_labels()
     handles2, labels2 = ax2.get_legend_handles_labels()
@@ -219,14 +229,15 @@ def plot_baseline_reproduction(
     if reference_targets:
         rx = [i + 0.5 * w for i, k in enumerate(scale_keys) if k in reference_targets and "wape_model_pct" in reference_targets[k]]
         ry = [reference_targets[scale_keys[i]]["wape_model_pct"] for i, k in enumerate(scale_keys) if k in reference_targets and "wape_model_pct" in reference_targets[k]]
-        ax.scatter(rx, ry, marker="*", s=110, color=PALETTE["crimson"], zorder=6, label="2610.31716 Model")
+        if rx:
+            ax.scatter(rx, ry, marker="*", s=110, color=PALETTE["crimson"], zorder=6, label="2610.31716 Model")
 
     for xi, ym in zip(x, w_mod):
         ax.text(xi + 0.5 * w, ym + 0.8, f"{ym:.1f}%", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=PALETTE["blue"])
     ax.set_xticks(x)
     ax.set_xticklabels([f"ε = {lbl}" for lbl in scale_labels])
     ax.set_ylabel("Held-Out Directional WAPE (%) ↓")
-    ax.set_ylim(0, max(w_mod) * 1.25)
+    ax.set_ylim(0, max(1.0, max(w_mod), max(w_iso)) * 1.25)
     ax.set_title("C. Held-Out 8-Direction Response WAPE")
     ax.legend(loc="upper right", fontsize=8.0)
 
@@ -278,7 +289,7 @@ def plot_encoder_scale_curvature(
     fig = plt.figure(figsize=(17.5, 9.2))
     gs = fig.add_gridspec(2, 2, height_ratios=[1.1, 1.0], hspace=0.36, wspace=0.26)
     fig.suptitle(
-        f"Extension 1: Localizing the 4× Cross-Scale Curvature Jump Inside LeWM's ViT-tiny Encoder ({env_name}, N={n_anc})",
+        f"Extension 1: Localizing Cross-Scale Curvature Jump Inside LeWM's ViT-tiny Encoder ({env_name}, N={n_anc})",
         fontsize=13.5,
         fontweight="bold",
         y=0.99,
@@ -286,12 +297,13 @@ def plot_encoder_scale_curvature(
 
     # Panel A (top-left): Cross-Scale Gram Change ||G(1e-3) - G(1e-2)||_F
     ax = fig.add_subplot(gs[0, 0])
-    ax.axvspan(11.5, 16.4, color=PALETTE["orange"], alpha=0.09, label="Late-CLS + SIGReg phase transition")
-    ax.scatter([0, 1], [pre["phys.pose"]["cross_scale_1e3_to_1e2"]["gram_change_median"],
-                        pre["rgb.pixels"]["cross_scale_1e3_to_1e2"]["gram_change_median"]],
+    ax.axvspan(11.5, 16.4, color=PALETTE["orange"], alpha=0.09, label="Late-CLS + SIGReg region")
+    pose_dg = pre["phys.pose"]["cross_scale_1e3_to_1e2"]["gram_change_median"]
+    pix_dg = pre["rgb.pixels"]["cross_scale_1e3_to_1e2"]["gram_change_median"]
+    ax.scatter([0, 1], [pose_dg, pix_dg],
                color=PALETTE["slate"], s=65, zorder=6, label="Physical pose / RGB pixels")
     ax.plot(x_patch, dg_patch, "-s", color=PALETTE["teal"], linewidth=2.1, markersize=5,
-            label="Patch tokens (256×192) — stays flat!")
+            label="Patch tokens (256×192)")
     ax.fill_between(x_patch, [c[0] for c in dg_patch_ci], [c[1] for c in dg_patch_ci],
                     color=PALETTE["teal"], alpha=0.16)
     ax.plot(x_cls, dg_cls, "-o", color=PALETTE["orange"], linewidth=2.4, markersize=5.5,
@@ -299,16 +311,19 @@ def plot_encoder_scale_curvature(
     ax.fill_between(x_cls, [c[0] for c in dg_cls_ci], [c[1] for c in dg_cls_ci],
                     color=PALETTE["orange"], alpha=0.18)
 
-    ax.annotate("Patch tokens flat\n(0.12 → 0.15)", xy=(10, dg_patch[8]), xytext=(4.5, 0.045),
+    y_max_a = max(max(dg_cls), max(dg_patch), pix_dg) * 1.22
+    ax.annotate(f"Patch tokens\n({dg_patch[0]:.2f} → {dg_patch[-1]:.2f})",
+                xy=(10, dg_patch[min(8, len(dg_patch) - 1)]),
+                xytext=(4.5, max(0.02, min(dg_patch) * 0.4)),
                 fontsize=8.6, color=PALETTE["teal"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["teal"], lw=1.2))
-    ax.annotate(f"SIGReg Proj\n{dg_cls[-1]:.3f}", xy=(16, dg_cls[-1]), xytext=(12.3, 0.405),
+    ax.annotate(f"SIGReg Proj\n{dg_cls[-1]:.3f}", xy=(16, dg_cls[-1]), xytext=(12.3, dg_cls[-1] * 0.94),
                 fontsize=8.8, color=PALETTE["orange"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["orange"], lw=1.2))
     ax.set_xticks(x_all)
     ax.set_xticklabels(labels, fontsize=8.0)
     ax.set_ylabel("Cross-Scale Gram Change $\\|\\tilde{G}_{10^{-3}} - \\tilde{G}_{10^{-2}}\\|_F$")
-    ax.set_ylim(-0.02, 0.48)
+    ax.set_ylim(-0.02, max(0.48, y_max_a))
     ax.set_title("A. Cross-Scale Gram Change Across Encoder Depth")
     ax.legend(loc="upper left", fontsize=8.2)
 
@@ -319,45 +334,56 @@ def plot_encoder_scale_curvature(
             label="Patch tokens: cross-scale rot (°)")
     ax.plot(x_cls, rot_cls, "-o", color=PALETTE["crimson"], linewidth=2.3, markersize=5.5,
             label="CLS token: cross-scale rot (°)")
-    ax.annotate(f"Peak {rot_cls[-3]:.1f}°\n(L11 CLS)", xy=(14, rot_cls[-3]), xytext=(9.5, 41.5),
+    peak_rot_idx = int(np.argmax(rot_cls))
+    peak_rot_x = x_cls[peak_rot_idx]
+    peak_rot_lbl = labels[int(peak_rot_x)]
+    ax.annotate(f"Peak {rot_cls[peak_rot_idx]:.1f}°\n({peak_rot_lbl})",
+                xy=(peak_rot_x, rot_cls[peak_rot_idx]),
+                xytext=(max(3.5, peak_rot_x - 4.5), rot_cls[peak_rot_idx] * 0.96),
                 fontsize=8.6, color=PALETTE["crimson"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["crimson"], lw=1.2))
     ax.set_xticks(x_all)
     ax.set_xticklabels(labels, fontsize=8.0)
     ax.set_ylabel("Cross-Scale Top-1 Rotation (°)", color=PALETTE["crimson"])
-    ax.set_ylim(0, 49)
+    ax.set_ylim(0, max(1.0, max(rot_cls), max(rot_patch)) * 1.20)
 
     ax2 = ax.twinx()
     ax2.spines["top"].set_visible(False)
     ax2.grid(False)
     ax2.plot(x_cls, mod12_cls, "--^", color=PALETTE["blue"], linewidth=2.1, markersize=5.5,
              label="$D_G$(Model, Stage) at ε=1e-2 ↓")
-    ax2.axhline(pre["phys.pose"]["per_eps"]["0.01"]["D_G_vs_model_median"], color=PALETTE["blue"],
-                linestyle=":", linewidth=1.4, label=f"$D_G$(Model, Phys Pose) = {pre['phys.pose']['per_eps']['0.01']['D_G_vs_model_median']:.3f}")
+    pose_vs_mod = pre["phys.pose"]["per_eps"]["0.01"]["D_G_vs_model_median"]
+    ax2.axhline(pose_vs_mod, color=PALETTE["blue"],
+                linestyle=":", linewidth=1.4, label=f"$D_G$(Model, Phys Pose) = {pose_vs_mod:.3f}")
     ax2.set_ylabel("$D_G$ vs. Frozen Model (ε=1e-2) ↓", color=PALETTE["blue"])
-    ax2.set_ylim(0.0, 1.0)
+    ax2.set_ylim(0.0, max(1.0, max(mod12_cls) * 1.12))
 
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="center left", bbox_to_anchor=(0.01, 0.50), fontsize=7.9)
-    ax.set_title("B. Late-CLS Pixel-to-Pose Handoff Coincides With Scale Rotation")
+    ax.set_title("B. Late-CLS Pixel-to-Pose Handoff & Scale Rotation")
 
     # Panel C (bottom-left): Condition number kappa across CLS depth
     ax = fig.add_subplot(gs[1, 0])
-    ax.axvspan(14.5, 16.4, color=PALETTE["purple"], alpha=0.10, label="SIGReg Proj κ jump (2.66 → 4.12)")
+    ax.axvspan(14.5, 16.4, color=PALETTE["purple"], alpha=0.10, label="SIGReg Proj stage")
     ax.plot(x_cls, kap13_cls, "-o", color=PALETTE["purple"], linewidth=2.2, markersize=5.5, label="CLS κ (ε = 1e-3)")
     ax.plot(x_cls, kap12_cls, "--s", color=PALETTE["sky"], linewidth=2.0, markersize=5.0, label="CLS κ (ε = 1e-2)")
-    ax.axhline(pre["phys.pose"]["per_eps"]["0.001"]["kappa_median"], color=PALETTE["slate"],
-               linestyle=":", linewidth=1.5, label=f"Physical pose κ = {pre['phys.pose']['per_eps']['0.001']['kappa_median']:.2f}")
-    ax.annotate(f"SIGReg jump\n{kap13_cls[-2]:.2f} → {kap13_cls[-1]:.2f}", xy=(16, kap13_cls[-1]),
-                xytext=(11.2, 5.7), fontsize=8.6, color=PALETTE["purple"], fontweight="bold",
+    pose_kap = pre["phys.pose"]["per_eps"]["0.001"]["kappa_median"]
+    ax.axhline(pose_kap, color=PALETTE["slate"],
+               linestyle=":", linewidth=1.5, label=f"Physical pose κ = {pose_kap:.2g}")
+    ax.annotate(f"Proj: {kap13_cls[-2]:.2g} → {kap13_cls[-1]:.2g}", xy=(16, kap13_cls[-1]),
+                xytext=(10.5, max(kap13_cls[-1], kap12_cls[-1]) * 1.05),
+                fontsize=8.6, color=PALETTE["purple"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["purple"], lw=1.2))
     ax.set_xticks(x_cls)
     ax.set_xticklabels(labels[3:], fontsize=8.2)
     ax.set_ylabel("Median Condition Number  $\\kappa(G)$")
-    ax.set_ylim(0, max(kap12_cls) * 1.15)
+    if max(max(kap13_cls), max(kap12_cls)) > 50.0:
+        ax.set_yscale("log")
+    else:
+        ax.set_ylim(0, max(1.0, max(kap13_cls), max(kap12_cls), pose_kap) * 1.22)
     ax.set_title("C. Condition Number Across CLS Depth & SIGReg Projector")
-    ax.legend(loc="upper right", fontsize=8.2)
+    ax.legend(loc="best", fontsize=8.2)
 
     # Panel D (bottom-right): Sub-Pixel Gaussian Blur Diagnostic
     ax = fig.add_subplot(gs[1, 1])
@@ -383,8 +409,9 @@ def plot_encoder_scale_curvature(
     ax.set_xticks(xb)
     ax.set_xticklabels(sigmas)
     ax.set_ylabel("Gram Discrepancy")
-    ax.set_ylim(0, max(b_dg_mod13) * 1.34)
-    ax.set_title("D. Sub-Pixel Blur Removes ~16–20% of Scale Fragility (Rest Is Learned CLS)")
+    ax.set_ylim(0, max(0.1, max(b_dg_mod13), max(b_dg_cs)) * 1.34)
+    pct_drop = (b_dg_cs[0] - min(b_dg_cs[1:])) / max(b_dg_cs[0], 1e-12) * 100.0
+    ax.set_title(f"D. Sub-Pixel Blur Removes Up to {pct_drop:.0f}% of Scale Fragility")
     ax.legend(loc="upper right", fontsize=8.0)
 
     _save_figure(fig, output_path, save_pdf=save_pdf)
@@ -436,14 +463,16 @@ def plot_predictor_depth_localization(
     ax.plot(xr, dg13, "-o", color=PALETTE["orange"], linewidth=2.2, markersize=6, label="Raw vs Env (ε=1e-3)")
     ax.plot(xr, dg12, "-s", color=PALETTE["blue"], linewidth=2.2, markersize=6, label="Raw vs Env (ε=1e-2)")
     ax.plot(xr, dg_pose, "--^", color=PALETTE["teal"], linewidth=2.2, markersize=6, label="Raw vs Phys Pose")
-    ax.annotate("L0 forms 72% of\npose geometry!\n(0.361 → 0.100)", xy=(1, dg_pose[1]), xytext=(2.0, 0.25),
+    drop_l0 = (dg_pose[0] - dg_pose[1]) / max(dg_pose[0], 1e-12) * 100.0
+    ax.annotate(f"L0 pose change:\n{dg_pose[0]:.3f} → {dg_pose[1]:.3f}\n({drop_l0:+.0f}%)",
+                xy=(1, dg_pose[1]), xytext=(2.0, max(dg_pose[0], dg13[0]) * 0.55),
                 fontsize=8.6, color=PALETTE["teal"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["teal"], lw=1.3))
     ax.set_xticks(xr)
     ax.set_xticklabels(raw_labels, fontsize=8.8)
     ax.set_ylabel("Raw Hidden-State $D_G$ ↓")
-    ax.set_ylim(0, 0.58)
-    ax.set_title("A. Raw Hidden-State Geometry (act.embed Isotropic → L0 Pose Lock)")
+    ax.set_ylim(0, max(0.1, max(dg13), max(dg12), max(dg_pose)) * 1.22)
+    ax.set_title("A. Raw Hidden-State Discrepancy Across Predictor Depth")
     ax.legend(loc="upper right", fontsize=8.3)
 
     # Panel B: Logit-Lens Linear Gain Integration & Signed Jacobian Alignment
@@ -460,6 +489,7 @@ def plot_predictor_depth_localization(
     ax.plot(xl, c1_12, ":^", color=PALETTE["purple"], linewidth=2.2, markersize=6, label="Top-eig signed $c_1$ (ε=1e-2)")
     ax.plot(xl, cos13, "-.d", color=PALETTE["orange"], linewidth=1.9, markersize=5.5, label="Signed $\\cos_{\\mathrm{signed}}$ (ε=1e-3)")
     ax.axhline(1.0, color=PALETTE["gray"], linestyle=":", linewidth=1.2)
+    ax.axhline(0.0, color=PALETTE["slate"], linestyle=":", linewidth=0.9, alpha=0.5)
     for xi, gi in zip(xl, g12):
         ax.annotate(f"{gi:.2f}", (xi, gi), textcoords="offset points", xytext=(-13, 6),
                     ha="center", fontsize=8.2, color=PALETTE["blue"], fontweight="bold")
@@ -467,22 +497,31 @@ def plot_predictor_depth_localization(
     ax.set_xticklabels(logit_labels)
     ax.set_xlabel("Predictor Residual Block (via Frozen Logit-Lens)")
     ax.set_ylabel("Gain Ratio / Signed Cosine ↑")
-    ax.set_ylim(0.0, 1.08)
-    ax.set_title("B. Linear ODE-Like Gain Integration & Zero Sign Flips")
-    ax.legend(loc="lower right", fontsize=8.0)
+    min_y_b = min(min(cos12), min(c1_12), min(cos13), 0.0)
+    max_y_b = max(max(g12), max(g13), 1.0)
+    ax.set_ylim(min(0.0, min_y_b - 0.1), max(1.08, max_y_b * 1.12))
+    ax.set_title("B. Gain Integration & Signed Jacobian Alignment")
+    ax.legend(loc="best", fontsize=8.0)
 
     # Panel C: Condition Number kappa across predictor depth
     ax = axes[1, 0]
     kap_raw = [raw[k]["per_eps"]["0.01"]["kappa_median"] for k in raw_keys]
-    ax.axvspan(7.5, 8.4, color=PALETTE["purple"], alpha=0.12, label="pred_proj κ jump (2.76 → 4.12)")
-    ax.bar(xr, kap_raw, color=[PALETTE["gray"]] + [PALETTE["blue"]] * 6 + [PALETTE["sky"], PALETTE["purple"]], width=0.62)
+    ax.axvspan(len(raw_keys) - 1.5, len(raw_keys) - 0.6, color=PALETTE["purple"], alpha=0.12,
+               label=f"pred_proj ({kap_raw[-2]:.2g} → {kap_raw[-1]:.2g})")
+    ax.bar(xr, kap_raw, color=[PALETTE["gray"]] + [PALETTE["blue"]] * (len(raw_keys) - 3) + [PALETTE["sky"], PALETTE["purple"]], width=0.62)
     for xi, ki in zip(xr, kap_raw):
-        ax.text(xi, ki + 0.09, f"{ki:.2f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+        lbl = f"{ki:.2f}" if ki < 100 else f"{ki:.0f}"
+        ax.text(xi, ki * 1.03 if max(kap_raw) > 50 else ki + 0.09, lbl,
+                ha="center", va="bottom", fontsize=8.5, fontweight="bold")
     ax.set_xticks(xr)
     ax.set_xticklabels(raw_labels, fontsize=8.8)
     ax.set_ylabel("Median Condition Number  $\\kappa(G)$")
-    ax.set_ylim(0, max(kap_raw) * 1.22)
-    ax.set_title("C. Condition Number Stays ~2.5 Until pred_proj (Mirrors enc.proj)")
+    if max(kap_raw) > 50.0:
+        ax.set_yscale("log")
+        ax.set_ylim(1.0, max(kap_raw) * 2.2)
+    else:
+        ax.set_ylim(0, max(1.0, max(kap_raw)) * 1.22)
+    ax.set_title("C. Condition Number Across Predictor Depth & Out-Proj")
     ax.legend(loc="upper left", fontsize=8.5)
 
     # Panel D: Held-Out WAPE (Raw vs Oracle-Gain) across Logit-Lens depth
@@ -496,15 +535,18 @@ def plot_predictor_depth_localization(
     ax.plot(xl, w12_ora, "--o", color=PALETTE["teal"], linewidth=2.1, markersize=6, label="Oracle-Gain WAPE (ε=1e-2)")
     ax.plot(xl, w13_raw, "-s", color=PALETTE["orange"], linewidth=2.1, markersize=6, label="Raw WAPE (ε=1e-3)")
     ax.plot(xl, w13_ora, "--s", color=PALETTE["amber"], linewidth=1.9, markersize=5.5, label="Oracle-Gain WAPE (ε=1e-3)")
-    ax.annotate("Direction already converged\nby L1 (Oracle 9.89% vs 8.65%)", xy=(1, w12_ora[1]), xytext=(1.7, 14.5),
+    best_ora_i = int(np.argmin(w12_ora))
+    ax.annotate(f"Best Oracle ε=1e-2\nL{best_ora_i}: {w12_ora[best_ora_i]:.1f}% (L{len(logit_keys)-1}: {w12_ora[-1]:.1f}%)",
+                xy=(best_ora_i, w12_ora[best_ora_i]),
+                xytext=(max(0.5, best_ora_i), max(w12_ora[best_ora_i] + 10.0, 14.5)),
                 fontsize=8.3, color=PALETTE["teal"], fontweight="bold",
                 arrowprops=dict(arrowstyle="->", color=PALETTE["teal"], lw=1.2))
     ax.set_xticks(xl)
     ax.set_xticklabels(logit_labels)
     ax.set_xlabel("Predictor Residual Block (via Frozen Logit-Lens)")
     ax.set_ylabel("Held-Out Directional WAPE (%) ↓")
-    ax.set_ylim(0, 100)
-    ax.set_title("D. Directional Geometry Converges Early; Raw WAPE Tracks Gain")
+    ax.set_ylim(0, max(max(w12_raw), max(w13_raw), 100.0) * 1.05)
+    ax.set_title("D. Held-Out WAPE Across Depth (Raw vs. Oracle-Gain)")
     ax.legend(loc="upper right", fontsize=8.1)
 
     fig.tight_layout(rect=[0, 0, 1, 0.96])
@@ -540,13 +582,13 @@ def plot_adaln_patching_circuit(
 
     fig, axes = plt.subplots(2, 2, figsize=(15.5, 9.2))
     fig.suptitle(
-        f"Extension 4: Causal AdaLN Action-Path Patching — Parallel Additive Integrator Circuit ({env_name}, N={n_anc})",
+        f"Extension 4: Causal AdaLN Action-Path Patching Circuit ({env_name}, N={n_anc})",
         fontsize=13.5,
         fontweight="bold",
         y=0.99,
     )
 
-    # Panel A: Sufficiency norm fraction vs Necessity loss (1 - drop_L) -> Additive Superposition!
+    # Panel A: Sufficiency norm fraction vs Necessity loss (1 - drop_L)
     ax = axes[0, 0]
     suff_norm = [suff[f"L{i}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for i in range(n_layers)]
     nec_loss = [1.0 - nec[f"drop_L{i}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for i in range(n_layers)]
@@ -556,38 +598,45 @@ def plot_adaln_patching_circuit(
     for xi, s_v, n_v in zip(x, suff_norm, nec_loss):
         ax.text(xi - w / 2 - 0.03, s_v + 0.005, f"{s_v:.3f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color=PALETTE["blue"])
         ax.text(xi + w / 2 + 0.03, n_v + 0.005, f"{n_v:.3f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color=PALETTE["orange"])
-    ax.axvspan(2.55, 4.45, color=PALETTE["amber"], alpha=0.12, label=f"Peak pair L3+L4 = {(suff_norm[3]+suff_norm[4])*100:.1f}%")
-    ax.text(0.03, 0.90, f"Σ Sufficiency = {sum(suff_norm):.3f}\nΣ Necessity   = {sum(nec_loss):.3f}",
-            transform=ax.transAxes, fontsize=9.0, fontweight="bold",
-            bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFF8E1", edgecolor=PALETTE["amber"]))
+    top2 = sorted(range(n_layers), key=lambda i: suff_norm[i], reverse=True)[:2]
+    for idx_t in top2:
+        ax.axvspan(idx_t - 0.45, idx_t + 0.45, color=PALETTE["amber"], alpha=0.12)
+    top2_lbl = "+".join(f"L{i}" for i in sorted(top2))
+    top2_pct = sum(suff_norm[i] for i in top2) * 100.0
+    ax.text(
+        0.03, 0.84,
+        f"Σ Sufficiency = {sum(suff_norm):.3f}\nΣ Necessity   = {sum(nec_loss):.3f}\nTop-2 ({top2_lbl}) = {top2_pct:.1f}%",
+        transform=ax.transAxes, fontsize=8.8, fontweight="bold",
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFF8E1", edgecolor=PALETTE["amber"]),
+    )
     ax.set_xticks(x)
     ax.set_xticklabels(layers)
     ax.set_ylabel("Fraction of Full Action Jacobian Norm")
-    ax.set_ylim(0, max(suff_norm) * 1.32)
-    ax.set_title("A. Near-Exact Additive Superposition Peaking at Mid-Late L3–L4")
+    ax.set_ylim(0, max(0.1, max(suff_norm), max(nec_loss)) * 1.38)
+    ax.set_title(f"A. Layer-Wise Sufficiency vs. Necessity (Peak: {top2_lbl})")
     ax.legend(loc="upper right", fontsize=8.0)
 
-    # Panel B: Cumulative Prefix (0..k) & Suffix (k..5) Gain and WAPE
+    # Panel B: Cumulative Prefix (0..k) & Suffix (k..n_layers-1) Gain and WAPE
     ax = axes[0, 1]
     pref_norm = [pref[f"0..{k}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for k in range(n_layers)]
-    sufx_norm = [sufx[f"{k}..5"]["metrics"]["0.01"]["norm_frac_of_full_median"] for k in range(n_layers)]
+    sufx_norm = [sufx[f"{k}..{n_layers-1}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for k in range(n_layers)]
     pref_w12 = [pref[f"0..{k}"]["metrics"]["0.01"]["wape_raw_pct"] for k in range(n_layers)]
-    sufx_w12 = [sufx[f"{k}..5"]["metrics"]["0.01"]["wape_raw_pct"] for k in range(n_layers)]
+    sufx_w12 = [sufx[f"{k}..{n_layers-1}"]["metrics"]["0.01"]["wape_raw_pct"] for k in range(n_layers)]
 
     ax.plot(x, pref_norm, "-o", color=PALETTE["blue"], linewidth=2.3, markersize=6.5, label="Prefix {0..k}: $\\|J\\|/\\|J_{\\mathrm{full}}\\|$ ↑")
-    ax.plot(x, sufx_norm, "--s", color=PALETTE["teal"], linewidth=2.3, markersize=6, label="Suffix {k..5}: $\\|J\\|/\\|J_{\\mathrm{full}}\\|$ ↑")
+    ax.plot(x, sufx_norm, "--s", color=PALETTE["teal"], linewidth=2.3, markersize=6, label=f"Suffix {{k..{n_layers-1}}}: $\\|J\\|/\\|J_{{\\mathrm{{full}}}}\\|$ ↑")
     ax.set_xticks(x)
     ax.set_xticklabels([f"k={k}" for k in range(n_layers)])
     ax.set_ylabel("Cumulative Jacobian Norm Fraction ↑", color=PALETTE["blue"])
-    ax.set_ylim(0, 1.12)
+    ax.set_ylim(0, max(1.12, max(max(pref_norm), max(sufx_norm)) * 1.12))
 
     ax2 = ax.twinx()
     ax2.spines["top"].set_visible(False)
     ax2.grid(False)
     ax2.plot(x, pref_w12, "-^", color=PALETTE["orange"], linewidth=1.9, markersize=5.5, alpha=0.85, label="Prefix {0..k}: WAPE % (ε=1e-2) ↓")
-    ax2.plot(x, sufx_w12, ":d", color=PALETTE["crimson"], linewidth=1.9, markersize=5.5, alpha=0.85, label="Suffix {k..5}: WAPE % (ε=1e-2) ↓")
+    ax2.plot(x, sufx_w12, ":d", color=PALETTE["crimson"], linewidth=1.9, markersize=5.5, alpha=0.85, label=f"Suffix {{k..{n_layers-1}}}: WAPE % (ε=1e-2) ↓")
     ax2.set_ylabel("Held-Out WAPE (%) ↓", color=PALETTE["orange"])
-    ax2.set_ylim(0, 100)
+    ax2.set_ylim(0, max(100.0, max(max(pref_w12), max(sufx_w12)) * 1.08))
 
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
@@ -607,26 +656,28 @@ def plot_adaln_patching_circuit(
     ax.set_xticks(x)
     ax.set_xticklabels(layers)
     ax.set_ylabel("Held-Out WAPE (%) at ε=1e-2 ↓")
-    ax.set_ylim(0, max(nec_w12) * 1.48)
+    ax.set_ylim(0, max(1.0, max(nec_w12), max(gabl_w12), full_w12) * 1.48)
 
     ax2 = ax.twinx()
     ax2.spines["top"].set_visible(False)
     ax2.grid(False)
     ax2.plot(x, cos_full_suff, "-o", color=PALETTE["teal"], linewidth=2.2, markersize=6.5, label="Sufficiency $\\cos(J_l, J_{\\mathrm{full}})$ ↑")
     ax2.set_ylabel("Single-Layer Signed Cosine vs. Full Model ↑", color=PALETTE["teal"])
-    ax2.set_ylim(0.90, 1.045)
+    min_cf = min(cos_full_suff)
+    ax2.set_ylim(min(0.90, min_cf - 0.08), 1.045)
 
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="upper left", ncol=2, fontsize=7.6)
-    ax.set_title("C. Every Block Writes the Same Direction (cos ≥ 0.97); L3/L4 Dominate WAPE")
+    ax.set_title("C. Leave-One-Out WAPE Impact & Per-Layer Direction Alignment")
 
     # Panel D: Non-Oracle Calibration-Split AdaLN Gate Steering (Sweep on Train + Test Eval)
     ax = axes[1, 1]
     peak_key = [k for k in steer.keys() if k.startswith("peak_layer")][0]
+    peak_lbl = peak_key.replace("peak_layer_", "")
     for m_key, col, mk, lbl in [
-        (peak_key, PALETTE["orange"], "o", f"Steer {peak_key.replace('_', ' ')} only"),
-        ("all_layers", PALETTE["blue"], "s", "Steer all 6 layers"),
+        (peak_key, PALETTE["orange"], "o", f"Steer {peak_lbl} only"),
+        ("all_layers", PALETTE["blue"], "s", f"Steer all {n_layers} layers"),
     ]:
         sw = steer[m_key]["sweep_train"]
         etas = [r["eta"] for r in sw]
@@ -640,10 +691,10 @@ def plot_adaln_patching_circuit(
     s13_all = steer["all_layers"]["test_at_best_eta_1e3"]["0.001"]["wape_raw_pct"]
     s13_pk = steer[peak_key]["test_at_best_eta_1e3"]["0.001"]["wape_raw_pct"]
     ax.text(
-        0.03, 0.45,
+        0.03, 0.05,
         f"Held-Out 50% Test Episodes (ε=1e-3):\n"
         f"  Baseline (η=1.0): {b13:.2f}%\n"
-        f"  Peak L4 (η={steer[peak_key]['best_eta_by_train_1e3']}): {s13_pk:.2f}%\n"
+        f"  Peak {peak_lbl} (η={steer[peak_key]['best_eta_by_train_1e3']}): {s13_pk:.2f}%\n"
         f"  All layers (η={steer['all_layers']['best_eta_by_train_1e3']}): {s13_all:.2f}%",
         transform=ax.transAxes, fontsize=8.4,
         bbox=dict(boxstyle="round,pad=0.35", facecolor="#E8F5E9", edgecolor=PALETTE["teal"]),
@@ -673,7 +724,7 @@ def plot_stage1_mechanistic_dashboard(
     output_path: Optional[Union[str, Path]] = None,
     save_pdf: bool = False,
 ) -> Figure:
-    """Single 2x2 executive dashboard summarizing all four Stage 1 mechanistic findings."""
+    """Single 2x2 executive dashboard summarizing all four mechanistic findings."""
     _apply_pub_style()
     n_anc = repro_report.get("meta", {}).get("n_anchors", "?")
     fig, axes = plt.subplots(2, 2, figsize=(15.5, 9.0))
@@ -688,17 +739,19 @@ def plot_stage1_mechanistic_dashboard(
     ax = axes[0, 0]
     patch_rows = enc_report["patch_tokens"]
     cls_rows = enc_report["cls_tokens"]
+    dg_patch = [r["cross_scale_1e3_to_1e2"]["gram_change_median"] for r in patch_rows]
+    dg_cls = [r["cross_scale_1e3_to_1e2"]["gram_change_median"] for r in cls_rows]
     xp = np.arange(len(patch_rows))  # PatchEmb, L0..L11, Norm
     xc = np.arange(1, 1 + len(cls_rows))  # L0..L11, Norm, Proj
     ax.axvspan(9.5, 14.4, color=PALETTE["orange"], alpha=0.10)
-    ax.plot(xp, [r["cross_scale_1e3_to_1e2"]["gram_change_median"] for r in patch_rows],
-            "-s", color=PALETTE["teal"], lw=2.1, ms=5, label="Patch tokens (flat: 0.12→0.15)")
-    ax.plot(xc, [r["cross_scale_1e3_to_1e2"]["gram_change_median"] for r in cls_rows],
-            "-o", color=PALETTE["orange"], lw=2.3, ms=5.5, label="CLS → SIGReg Proj (explodes to 0.415)")
+    ax.plot(xp, dg_patch, "-s", color=PALETTE["teal"], lw=2.1, ms=5,
+            label=f"Patch tokens ({dg_patch[0]:.2f}→{dg_patch[-1]:.2f})")
+    ax.plot(xc, dg_cls, "-o", color=PALETTE["orange"], lw=2.3, ms=5.5,
+            label=f"CLS → SIGReg Proj (to {dg_cls[-1]:.3f})")
     ax.set_xticks([0, 1, 4, 7, 10, 12, 13, 14])
     ax.set_xticklabels(["PE", "L0", "L3", "L6", "L9", "L11", "Norm", "Proj"], fontsize=8.5)
     ax.set_ylabel("Cross-Scale $\\Delta \\tilde{G}$ (1e-3 → 1e-2)")
-    ax.set_title("1. Encoder: Scale Fragility Localizes to Late CLS (L9–L11) + Proj")
+    ax.set_title("1. Encoder: Patch Tokens vs. Late-CLS + SIGReg Proj")
     ax.legend(loc="upper left", fontsize=8.3)
 
     # 2. Predictor ODE gain & signed alignment
@@ -706,20 +759,21 @@ def plot_stage1_mechanistic_dashboard(
     logit = pred_report["logit_lens_all"]
     lk = [k for k in logit.keys() if k != "pred.out_proj"]
     xl = np.arange(len(lk))
-    ax.plot(xl, [logit[k]["per_eps"]["0.01"]["gain_ratio_median"] for k in lk],
-            "-o", color=PALETTE["blue"], lw=2.3, ms=6, label="Gain $S^{(l)}/S^{env}$ (ε=1e-2)")
-    ax.plot(xl, [logit[k]["per_eps"]["0.01"]["cos_signed_median"] for k in lk],
-            "-s", color=PALETTE["teal"], lw=2.3, ms=6, label="Signed $\\cos_{\\mathrm{signed}}$ (ε=1e-2)")
-    ax.plot(xl, [logit[k]["per_eps"]["0.01"]["c1_signed_median"] for k in lk],
-            ":^", color=PALETTE["purple"], lw=2.1, ms=6, label="Top-eig signed $c_1$ (ε=1e-2)")
-    ax.plot(xl, [logit[k]["per_eps"]["0.001"]["cos_signed_median"] for k in lk],
-            "--d", color=PALETTE["orange"], lw=1.9, ms=5.5, label="Signed $\\cos_{\\mathrm{signed}}$ (ε=1e-3)")
+    g12 = [logit[k]["per_eps"]["0.01"]["gain_ratio_median"] for k in lk]
+    cos12 = [logit[k]["per_eps"]["0.01"]["cos_signed_median"] for k in lk]
+    c1_12 = [logit[k]["per_eps"]["0.01"]["c1_signed_median"] for k in lk]
+    cos13 = [logit[k]["per_eps"]["0.001"]["cos_signed_median"] for k in lk]
+    ax.plot(xl, g12, "-o", color=PALETTE["blue"], lw=2.3, ms=6, label="Gain $S^{(l)}/S^{env}$ (ε=1e-2)")
+    ax.plot(xl, cos12, "-s", color=PALETTE["teal"], lw=2.3, ms=6, label="Signed $\\cos_{\\mathrm{signed}}$ (ε=1e-2)")
+    ax.plot(xl, c1_12, ":^", color=PALETTE["purple"], lw=2.1, ms=6, label="Top-eig signed $c_1$ (ε=1e-2)")
+    ax.plot(xl, cos13, "--d", color=PALETTE["orange"], lw=1.9, ms=5.5, label="Signed $\\cos_{\\mathrm{signed}}$ (ε=1e-3)")
     ax.set_xticks(xl)
     ax.set_xticklabels([f"L{i}" for i in range(len(lk))])
     ax.set_ylabel("Gain Ratio / Signed Cosine ↑")
-    ax.set_ylim(0, 1.08)
-    ax.set_title("2. Predictor: Linear Gain Integration & Zero Sign Flips")
-    ax.legend(loc="lower right", fontsize=8.2)
+    min_y2 = min(min(cos12), min(c1_12), min(cos13), 0.0)
+    ax.set_ylim(min(0.0, min_y2 - 0.1), max(1.08, max(g12) * 1.12))
+    ax.set_title("2. Predictor: Gain Integration & Signed Alignment")
+    ax.legend(loc="best", fontsize=8.2)
 
     # 3. AdaLN Additive Superposition
     ax = axes[1, 0]
@@ -729,15 +783,18 @@ def plot_stage1_mechanistic_dashboard(
     xa = np.arange(nl)
     s_n = [suff[f"L{i}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for i in range(nl)]
     n_l = [1.0 - nec[f"drop_L{i}"]["metrics"]["0.01"]["norm_frac_of_full_median"] for i in range(nl)]
+    top2 = sorted(range(nl), key=lambda i: s_n[i], reverse=True)[:2]
+    for idx_t in top2:
+        ax.axvspan(idx_t - 0.45, idx_t + 0.45, color=PALETTE["amber"], alpha=0.12)
     w = 0.36
     ax.bar(xa - w / 2, s_n, width=w, color=PALETTE["blue"], label=f"Sufficiency (Σ={sum(s_n):.2f})")
     ax.bar(xa + w / 2, n_l, width=w, color=PALETTE["orange"], label=f"Necessity loss (Σ={sum(n_l):.2f})")
-    ax.axvspan(2.55, 4.45, color=PALETTE["amber"], alpha=0.12)
     ax.set_xticks(xa)
     ax.set_xticklabels([f"L{i}" for i in range(nl)])
     ax.set_ylabel("Fraction of Full Action Jacobian")
-    ax.set_ylim(0, max(s_n) * 1.32)
-    ax.set_title("3. Causal AdaLN Circuit: Additive Integrator Peaking at L3–L4")
+    ax.set_ylim(0, max(0.1, max(s_n), max(n_l)) * 1.32)
+    top2_lbl = "+".join(f"L{i}" for i in sorted(top2))
+    ax.set_title(f"3. Causal AdaLN Circuit (Top-2: {top2_lbl})")
     ax.legend(loc="upper left", fontsize=8.3)
 
     # 4. Matched Projector Eccentricity Jump (enc.proj & pred.out_proj)
@@ -762,12 +819,18 @@ def plot_stage1_mechanistic_dashboard(
     xk = np.arange(len(k_stages))
     ax.bar(xk, k_vals, color=cols, width=0.62)
     for xi, kv in zip(xk, k_vals):
-        ax.text(xi, kv + 0.08, f"{kv:.2f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+        lbl = f"{kv:.2f}" if kv < 100 else f"{kv:.0f}"
+        ax.text(xi, kv * 1.04 if max(k_vals) > 50 else kv + 0.08, lbl,
+                ha="center", va="bottom", fontsize=8.5, fontweight="bold")
     ax.set_xticks(xk)
     ax.set_xticklabels(k_stages, fontsize=8.5)
     ax.set_ylabel("Median Condition Number  $\\kappa(G)$ (ε=1e-3)")
-    ax.set_ylim(0, max(k_vals) * 1.24)
-    ax.set_title("4. Both BN-MLP Projectors Apply Identical ~1.5× κ Amplification")
+    if max(k_vals) > 50.0:
+        ax.set_yscale("log")
+        ax.set_ylim(1.0, max(k_vals) * 2.4)
+    else:
+        ax.set_ylim(0, max(1.0, max(k_vals)) * 1.24)
+    ax.set_title("4. Condition Number $\\kappa(G)$ Across Encoder & Predictor Bottlenecks")
 
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     _save_figure(fig, output_path, save_pdf=save_pdf)
