@@ -3,7 +3,7 @@
 > **Repository:** [`https://github.com/Hindolch/icwm`](https://github.com/Hindolch/icwm)  
 > **Anchor Paper:** Vasilev & Nayak (`arXiv:2610.31716`, *Does LeWorldModel Preserve Local Action Geometry?*, stored in [`papers/LocalActionGeometry_2610.31716.pdf`](papers/LocalActionGeometry_2610.31716.pdf))  
 > **Model & Interpretability Stack:** Frozen [`lucas-maes/le-wm`](https://github.com/lucas-maes/le-wm) checkpoints + [`Bhavith-Chandra/WorldModelLens`](https://github.com/Bhavith-Chandra/WorldModelLens) (`lewm-added` PR branch → `master`)  
-> **Full Research Plan, Equations & 4-Person Team Split:** [`RESEARCH_PROGRAM.md`](RESEARCH_PROGRAM.md)
+> **Full Research Plan, Equations & 4-Person Team Split:** [`RESEARCH.md`](docs/RESEARCH.md)
 
 ---
 
@@ -98,8 +98,10 @@ We have completed **Stage 0** (environment parity, frozen LeWM native CEM planni
 ```text
 ICWM/
 ├── README.md                          # Complete status, findings, setup & next steps
-├── RESEARCH_PROGRAM.md                # Full ICWM 2027 plan, equations, gates & 4-person split
-├── lewm_requirements.txt              # Pinned Python dependencies
+├──	requirements.txt				   # Pinned Python dependencies
+├── docs/
+│	├── RESEARCH.md                    # Full ICWM 2027 plan, equations, gates & 4-person split
+│	└── AUDIT.md              	
 ├── icwm/                              # ICWM-specific analysis & plotting package
 │   ├── __init__.py
 │   ├── action_geometry.py             # Gram D_G, signed cosine, WAPE, Tuned-Lens, CounterfactualBank
@@ -146,7 +148,7 @@ uv venv --python 3.10 .venv
 ### Step 2 — Install PyTorch (CUDA) + pinned requirements
 ```bash
 # Install base requirements
-uv pip install -r lewm_requirements.txt
+uv pip install -r requirements.txt
 
 # If PyTorch defaulted to CPU-only, install CUDA build (example for CUDA 12.6):
 # uv pip install --reinstall-package torch --reinstall-package torchvision torch torchvision --index-url https://download.pytorch.org/whl/cu126

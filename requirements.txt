@@ -1,0 +1,24 @@
+# Core deep learning (reinstall CUDA wheels after if PyPI installs CPU-only)
+torch
+torchvision
+transformers>=4.40.0
+huggingface-hub
+
+# World model / LeWM stack
+stable-worldmodel
+stable-pretraining
+hydra-core
+omegaconf
+einops
+
+# Exact simulator pins required for rendering & Gram parity
+mujoco==3.11.0
+dm-control==1.0.44
+
+# Scientific & data stack used by icwm/ and scripts/
+numpy
+scipy
+scikit-learn
+h5py
+matplotlib
+imageio

@@ -5,7 +5,7 @@ LeWM ViT-tiny encoder across all 458 Reacher anchors:
   physical pose -> pose+vel -> RGB pixels -> enc.patch_embed (patches)
   -> enc.blocks.{0..11} (CLS & patches) -> enc.norm (CLS & patches) -> enc.proj (SIGReg)
 
-Also runs two zero-retraining diagnostics from RESEARCH_PROGRAM.md Section 2.2:
+Also runs two zero-retraining diagnostics from RESEARCH.md Section 2.2:
   1. Model-vs-Encoder-Stage alignment: D_G(G_model, G_enc[stage]) across depth.
   2. Sub-pixel Gaussian smoothing check (sigma in {0.5, 1.0, 2.0} px) testing whether
      high-frequency pixel/patch-boundary noise drives the 1e-3 scale jump.
