@@ -28,7 +28,7 @@
   with supports_planning=True, exported in backends/__init__.py, __init__.py, and WorldModelConfig):
       • LeWMAdapter.from_checkpoint(ckpt_dir, device=...) loading official HF config.json + weights.pt strictly
       (including automatic transformers v4→v5 ViT key remapping).
-      • Exact hook points matching RESEARCH_PROGRAM.md:70-78:
+      • Exact hook points matching RESEARCH.md:70-78:
           • Encoder: enc.patch_embed, enc.blocks.{0..11} (CLS + full tokens), enc.norm, enc.proj
           • Action encoder: act.embed
           • Predictor: pred.in_proj, pred.blocks.{0..5}.adaln_cond, pred.blocks.{0..5}.adaln_params (shift/scale/gate
