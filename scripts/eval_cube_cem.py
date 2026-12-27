@@ -96,12 +96,25 @@ def ensure_cube_dataset(
     print(f"[Dataset] Fallback collection finished in {time.time() - t0:.1f}s")
     return CubeLosslessHDF5Dataset(dataset_path)
 
-
 def infer_cube_callables(world: swm.World, dataset: CubeLosslessHDF5Dataset) -> list[dict]:
-    """Build `World.evaluate` state/goal callables for `swm/OGBCube-v0` from dataset columns."""
+    """Build `World.evaluate` state/target callables for `swm/OGBCube-v0`."""
     env_unwrapped = world.envs.envs[0].unwrapped
     cols = set(dataset.column_names)
     callables: list[dict] = []
+
+    # _extract_init_goal prefixes goal-step columns with "goal_" automatically.
+    # Run set_target_pos BEFORE set_state so set_state's mj_forward syncs mocap poses.
+    if hasattr(env_unwrapped, "set_target_pos") and {"target_pos", "target_quat"}.issubset(cols):
+        callables.append(
+            {
+                "method": "set_target_pos",
+                "args": {
+                    "cube_id": {"value": 0, "in_dataset": False},
+                    "target_pos": {"value": "goal_target_pos"},
+                    "target_quat": {"value": "goal_target_quat"},
+                },
+            }
+        )
 
     if hasattr(env_unwrapped, "set_state") and "qpos" in cols and "qvel" in cols:
         callables.append(
@@ -110,25 +123,6 @@ def infer_cube_callables(world: swm.World, dataset: CubeLosslessHDF5Dataset) -> 
     elif hasattr(env_unwrapped, "set_state") and "state" in cols:
         callables.append({"method": "set_state", "args": {"state": {"value": "state"}}})
 
-    if hasattr(env_unwrapped, "set_target_qpos") and "goal_qpos" in cols:
-        callables.append(
-            {"method": "set_target_qpos", "args": {"target_qpos": {"value": "goal_qpos"}}}
-        )
-    elif hasattr(env_unwrapped, "set_goal") and "goal" in cols:
-        callables.append({"method": "set_goal", "args": {"goal": {"value": "goal"}}})
-    elif hasattr(env_unwrapped, "set_target_state") and "goal_state" in cols:
-        callables.append(
-            {"method": "set_target_state", "args": {"target_state": {"value": "goal_state"}}}
-        )
-
-    # Diagnostic log of any CubeEnv setter methods & target/goal columns so parity is explicit
-    setter_methods = [
-        m for m in dir(env_unwrapped)
-        if m.startswith("set_") and callable(getattr(env_unwrapped, m))
-    ]
-    goal_cols = sorted(c for c in cols if any(tok in c.lower() for tok in ("goal", "target", "priv")))
-    print(f"[Eval] CubeEnv set_* methods: {setter_methods}")
-    print(f"[Eval] Dataset goal/target cols: {goal_cols}")
     print(f"[Eval] Inferred callables: {callables}")
     return callables
 
@@ -352,6 +346,15 @@ def main() -> None:
         image_shape=(224, 224),
         env_type="single",
     )
+
+    for e in world.envs.envs:
+        eu = e.unwrapped
+        if hasattr(eu, "_visualize_info"):
+            eu._visualize_info = False
+        if hasattr(eu, "_cube_target_geom_ids_list") and hasattr(eu, "_model"):
+            for gids in eu._cube_target_geom_ids_list:
+                for gid in gids:
+                    eu._model.geom(gid).rgba[3] = 0.0
 
     plan_config = swm.PlanConfig(
         horizon=args.horizon,

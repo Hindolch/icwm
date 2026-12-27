@@ -108,8 +108,17 @@ def get_mujoco_handles(env_unwrapped: Any) -> tuple[Any, Any]:
     raise RuntimeError(f"Could not locate MuJoCo MjModel/MjData on {type(env_unwrapped)}")
 
 
+def hide_target_markers(env_unwrapped: Any) -> None:
+    """Hide OGBench Cube translucent target marker visually (matches lewm-cube training)."""
+    if hasattr(env_unwrapped, "_cube_target_geom_ids_list") and hasattr(env_unwrapped, "_model"):
+        for gids in env_unwrapped._cube_target_geom_ids_list:
+            for gid in gids:
+                env_unwrapped._model.geom(gid).rgba[3] = 0.0
+
+
 def render_cube_rgb(env_unwrapped: Any, size: int = 224) -> np.ndarray:
     mj_model, mj_data = get_mujoco_handles(env_unwrapped)
+    hide_target_markers(env_unwrapped)
     mujoco.mj_forward(mj_model, mj_data)
     try:
         out = env_unwrapped.render(size, size)

@@ -242,7 +242,7 @@ def main() -> None:
         out_json = args.out_json or (REPO_ROOT / "artifacts" / "patching" / "cube_adaln_patch.json")
         limit = args.limit
         n_boot = args.n_boot or 2000
-        eta_grid = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.25, 2.5, 2.75, 3.0]
+        eta_grid = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5, 4.0, 4.5]
 
     device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else (
         "cpu" if args.device == "auto" else args.device

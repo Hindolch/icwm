@@ -140,8 +140,15 @@ def export_states_and_stats(
 
 
 def export_eval_pixels(out_dir: Path, ep_len: np.ndarray, eval_episodes: int) -> None:
+    import sys
+    import mujoco
+    import stable_worldmodel as swm
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from reproduce_cube_2610 import get_mujoco_handles
+
     k_eval = min(eval_episodes, len(ep_len))
-    print(f"\n[Eval] Streaming first {k_eval} episodes (with JPEG-decoded pixels)...")
+    print(f"\n[Eval] Streaming first {k_eval} episodes (with JPEG-decoded pixels + target pose)...")
     ds = load_dataset(REPO_ID, split="train", streaming=True)
 
     target_lens = {ep: int(ep_len[ep]) for ep in range(k_eval)}
@@ -173,6 +180,17 @@ def export_eval_pixels(out_dir: Path, ep_len: np.ndarray, eval_episodes: int) ->
         eval_ep_off[1:] = np.cumsum(eval_ep_len[:-1], dtype=np.int64)
     total = int(eval_ep_len.sum())
 
+    world = swm.World(
+        env_name="swm/OGBCube-v0",
+        num_envs=1,
+        image_shape=(224, 224),
+        max_episode_steps=300,
+        env_type="single",
+    )
+    e = world.envs.envs[0]
+    e.reset(seed=0)
+    mj_m, mj_d = get_mujoco_handles(e.unwrapped)
+
     eval_h5 = out_dir / f"cube_single_expert_eval{k_eval}.h5"
     with h5py.File(str(eval_h5), "w") as dst:
         dst.create_dataset("ep_len", data=eval_ep_len, dtype=np.int32)
@@ -180,6 +198,8 @@ def export_eval_pixels(out_dir: Path, ep_len: np.ndarray, eval_episodes: int) ->
         ds_act = dst.create_dataset("action", shape=(total, 5), dtype=np.float64, chunks=True, compression="lzf")
         ds_qp = dst.create_dataset("qpos", shape=(total, 21), dtype=np.float64, chunks=True, compression="lzf")
         ds_qv = dst.create_dataset("qvel", shape=(total, 20), dtype=np.float64, chunks=True, compression="lzf")
+        ds_tp = dst.create_dataset("target_pos", shape=(total, 3), dtype=np.float64, chunks=True, compression="lzf")
+        ds_tq = dst.create_dataset("target_quat", shape=(total, 4), dtype=np.float64, chunks=True, compression="lzf")
         ds_px = dst.create_dataset(
             "pixels", shape=(total, 224, 224, 3), dtype=np.uint8, chunks=(64, 224, 224, 3), compression="lzf"
         )
@@ -189,12 +209,24 @@ def export_eval_pixels(out_dir: Path, ep_len: np.ndarray, eval_episodes: int) ->
             n = len(rows)
             acts = np.stack([r["action"] for r in rows], axis=0)
             acts[-1] = np.nan
+            qps = np.stack([r["qpos"] for r in rows], axis=0)
+            tpos = np.empty((n, 3), dtype=np.float64)
+            tquat = np.empty((n, 4), dtype=np.float64)
+            for i in range(n):
+                mj_d.qpos[:] = qps[i]
+                mujoco.mj_forward(mj_m, mj_d)
+                jq = mj_d.joint("object_joint_0").qpos
+                tpos[i] = jq[:3]
+                tquat[i] = jq[3:7]
             ds_act[ptr : ptr + n] = acts
-            ds_qp[ptr : ptr + n] = np.stack([r["qpos"] for r in rows], axis=0)
+            ds_qp[ptr : ptr + n] = qps
             ds_qv[ptr : ptr + n] = np.stack([r["qvel"] for r in rows], axis=0)
+            ds_tp[ptr : ptr + n] = tpos
+            ds_tq[ptr : ptr + n] = tquat
             ds_px[ptr : ptr + n] = np.stack([r["pixels"] for r in rows], axis=0)
             ptr += n
 
+    world.close()
     print(f"[Saved] {eval_h5} ({eval_h5.stat().st_size / 1e6:.1f} MB)")
 
 
