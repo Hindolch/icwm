@@ -1,0 +1,810 @@
+{
+  "device": "cuda",
+  "torch_version": "2.14.1+cu130",
+  "local_lewm_configs": {
+    "found": []
+  },
+  "hf": {
+    "model_repo": {
+      "repo_id": "quentinll/lewm-tworooms",
+      "files": [
+        ".gitattributes",
+        "README.md",
+        "config.json",
+        "weights.pt"
+      ]
+    },
+    "dataset_repos": [
+      {
+        "repo_id": "fracapuano/lewm-tworooms",
+        "main_files_count": 28,
+        "main_files_sample": [
+          ".gitattributes",
+          "README.md",
+          "__manifest/_transactions/0-d12dfadc-5c4c-4b21-9224-d66a3816c570.txn",
+          "__manifest/_versions/18446744073709551614.manifest",
+          "train.lance/_indices/567adf76-39dd-4b16-a4a4-ecc244222227/page_data.lance",
+          "train.lance/_indices/567adf76-39dd-4b16-a4a4-ecc244222227/page_lookup.lance",
+          "train.lance/_transactions/0-addbab8f-83c9-469e-a2e8-5bca01218e88.txn",
+          "train.lance/_transactions/1-17e21f4c-992e-4ed1-9878-d7664336e3ee.txn",
+          "train.lance/_versions/18446744073709551613.manifest",
+          "train.lance/_versions/18446744073709551614.manifest",
+          "train.lance/_versions/latest_version_hint.json",
+          "train.lance/data/101101101010001010011010163ada42ca8e3daecdbb41b5af.lance",
+          "viewer/train-00000-of-00016.parquet",
+          "viewer/train-00001-of-00016.parquet",
+          "viewer/train-00002-of-00016.parquet"
+        ],
+        "parquet_count": 16,
+        "parquet_sample": [
+          "default/train/0000.parquet",
+          "default/train/0001.parquet",
+          "default/train/0002.parquet",
+          "default/train/0003.parquet",
+          "default/train/0004.parquet"
+        ]
+      },
+      {
+        "repo_id": "quentinll/lewm-tworooms",
+        "main_files_count": 3,
+        "main_files_sample": [
+          ".gitattributes",
+          "README.md",
+          "tworoom.tar.zst"
+        ],
+        "parquet_count": 0
+      }
+    ],
+    "ckpt_config": {
+      "_target_": "stable_worldmodel.wm.lewm.LeWM",
+      "encoder": {
+        "_target_": "stable_pretraining.backbone.utils.vit_hf",
+        "size": "tiny",
+        "patch_size": 14,
+        "image_size": 224,
+        "pretrained": false,
+        "use_mask_token": false
+      },
+      "predictor": {
+        "_target_": "stable_worldmodel.wm.lewm.module.Predictor",
+        "num_frames": 3,
+        "input_dim": 192,
+        "hidden_dim": 192,
+        "output_dim": 192,
+        "depth": 6,
+        "heads": 16,
+        "mlp_dim": 2048,
+        "dim_head": 64,
+        "dropout": 0.1,
+        "emb_dropout": 0.0
+      },
+      "action_encoder": {
+        "_target_": "stable_worldmodel.wm.lewm.module.Embedder",
+        "input_dim": 10,
+        "emb_dim": 192
+      },
+      "projector": {
+        "_target_": "stable_worldmodel.wm.lewm.module.MLP",
+        "input_dim": 192,
+        "output_dim": 192,
+        "hidden_dim": 2048,
+        "norm_fn": {
+          "_target_": "torch.nn.BatchNorm1d",
+          "_partial_": true
+        }
+      },
+      "pred_proj": {
+        "_target_": "stable_worldmodel.wm.lewm.module.MLP",
+        "input_dim": 192,
+        "output_dim": 192,
+        "hidden_dim": 2048,
+        "norm_fn": {
+          "_target_": "torch.nn.BatchNorm1d",
+          "_partial_": true
+        }
+      }
+    }
+  },
+  "dataset": {
+    "parquet_repo": "fracapuano/lewm-tworooms",
+    "parquet_file": "default/train/0000.parquet",
+    "schema": {
+      "episode_idx": "int32",
+      "step_idx": "int32",
+      "action": "fixed_size_list<element: float>[2]",
+      "distance_to_target": "fixed_size_list<element: float>[1]",
+      "ep_idx": "fixed_size_list<element: float>[1]",
+      "id": "fixed_size_list<element: float>[1]",
+      "observation": "fixed_size_list<element: float>[10]",
+      "pixels": "struct<bytes: binary, path: string>",
+      "pos_agent": "fixed_size_list<element: float>[2]",
+      "pos_target": "fixed_size_list<element: float>[2]",
+      "proprio": "fixed_size_list<element: float>[2]",
+      "render_time": "fixed_size_list<element: float>[1]",
+      "reward": "fixed_size_list<element: float>[1]",
+      "terminated": "fixed_size_list<element: float>[1]",
+      "truncated": "fixed_size_list<element: float>[1]"
+    },
+    "shard0_rows": 57551,
+    "shard0_stats": {
+      "episode_idx": {
+        "dtype": "int32",
+        "len": 57551,
+        "min": 0,
+        "max": 629,
+        "sample": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "step_idx": {
+        "dtype": "int32",
+        "len": 57551,
+        "min": 0,
+        "max": 100,
+        "sample": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "action": {
+        "shape": [
+          57551,
+          2
+        ],
+        "n_nan_rows": 629,
+        "min": [
+          -1.0,
+          -1.0
+        ],
+        "max": [
+          1.0,
+          1.0
+        ],
+        "mean": [
+          0.00799,
+          -0.05229
+        ],
+        "std": [
+          0.86729,
+          0.8703
+        ],
+        "frac_abs_le_099": 0.1261726573205439,
+        "frac_abs_le_097": 0.12209690453603177,
+        "frac_abs_le_090": 0.10651417729524612,
+        "sample_row0": [
+          -0.4363,
+          -1.0
+        ],
+        "sample_row1": [
+          -1.0,
+          1.0
+        ]
+      },
+      "distance_to_target": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          9.12847
+        ],
+        "max": [
+          235.86069
+        ],
+        "mean": [
+          104.12903
+        ],
+        "std": [
+          40.9333
+        ],
+        "sample_row0": [
+          95.1115
+        ]
+      },
+      "ep_idx": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          0.0
+        ],
+        "max": [
+          629.0
+        ],
+        "mean": [
+          314.03976
+        ],
+        "std": [
+          181.18432
+        ],
+        "sample_row0": [
+          0.0
+        ]
+      },
+      "id": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          2.640525277737779e+16
+        ],
+        "max": [
+          9.223037235564118e+18
+        ],
+        "mean": [
+          4.602125629739911e+18
+        ],
+        "std": [
+          2.652848208744863e+18
+        ],
+        "sample_row0": [
+          7.768157952132776e+18
+        ]
+      },
+      "observation": {
+        "shape": [
+          57551,
+          10
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          14.05951,
+          14.76843,
+          14.21694,
+          14.06269,
+          112.0,
+          49.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max": [
+          208.11957,
+          208.1407,
+          208.57767,
+          208.7533,
+          112.0,
+          49.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mean": [
+          110.77028,
+          85.51539,
+          114.33297,
+          123.03924,
+          112.0,
+          49.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "std": [
+          37.67398,
+          37.8672,
+          62.68189,
+          56.54913,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sample_row0": [
+          169.43237,
+          65.93359,
+          96.44229,
+          126.91429,
+          112.0,
+          49.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "pos_agent": {
+        "shape": [
+          57551,
+          2
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          14.05951,
+          14.76843
+        ],
+        "max": [
+          208.11957,
+          208.1407
+        ],
+        "mean": [
+          110.77028,
+          85.51539
+        ],
+        "std": [
+          37.67398,
+          37.8672
+        ],
+        "sample_row0": [
+          169.43237,
+          65.93359
+        ]
+      },
+      "pos_target": {
+        "shape": [
+          57551,
+          2
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          14.21694,
+          14.06269
+        ],
+        "max": [
+          208.57767,
+          208.7533
+        ],
+        "mean": [
+          114.33297,
+          123.03924
+        ],
+        "std": [
+          62.68189,
+          56.54913
+        ],
+        "sample_row0": [
+          96.44229,
+          126.91429
+        ]
+      },
+      "proprio": {
+        "shape": [
+          57551,
+          2
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          14.05951,
+          14.76843
+        ],
+        "max": [
+          208.11957,
+          208.1407
+        ],
+        "mean": [
+          110.77028,
+          85.51539
+        ],
+        "std": [
+          37.67398,
+          37.8672
+        ],
+        "sample_row0": [
+          169.43237,
+          65.93359
+        ]
+      },
+      "render_time": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          0.00106
+        ],
+        "max": [
+          0.01326
+        ],
+        "mean": [
+          0.00116
+        ],
+        "std": [
+          0.00011
+        ],
+        "sample_row0": [
+          0.00132
+        ]
+      },
+      "reward": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 630,
+        "min": [
+          0.0
+        ],
+        "max": [
+          0.0
+        ],
+        "mean": [
+          0.0
+        ],
+        "std": [
+          0.0
+        ],
+        "sample_row0": [
+          NaN
+        ]
+      },
+      "terminated": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          0.0
+        ],
+        "max": [
+          1.0
+        ],
+        "mean": [
+          0.00464
+        ],
+        "std": [
+          0.06795
+        ],
+        "sample_row0": [
+          0.0
+        ]
+      },
+      "truncated": {
+        "shape": [
+          57551,
+          1
+        ],
+        "n_nan_rows": 0,
+        "min": [
+          0.0
+        ],
+        "max": [
+          1.0
+        ],
+        "mean": [
+          0.00641
+        ],
+        "std": [
+          0.07982
+        ],
+        "sample_row0": [
+          0.0
+        ]
+      }
+    },
+    "stream_repo": "fracapuano/lewm-tworooms",
+    "stream_keys": [
+      "episode_idx",
+      "step_idx",
+      "action",
+      "distance_to_target",
+      "ep_idx",
+      "id",
+      "observation",
+      "pixels",
+      "pos_agent",
+      "pos_target",
+      "proprio",
+      "render_time",
+      "reward",
+      "terminated",
+      "truncated"
+    ],
+    "n_stream_rows": 31,
+    "stream_pix_mae_vs_r0": [
+      0.6624681353569031,
+      0.8505128622055054,
+      1.067834496498108,
+      1.6087372303009033,
+      1.572637677192688
+    ]
+  },
+  "model_params": 18034478,
+  "env": {
+    "env_id": "swm/TwoRoom-v1",
+    "class": "stable_worldmodel.envs.two_room.env.TwoRoomEnv",
+    "obs_space": "Box(0.0, 224.0, (10,), float32)",
+    "action_space": "Box(-1.0, 1.0, (2,), float32)",
+    "info_keys": [
+      "env_name",
+      "proprio",
+      "state",
+      "goal_state",
+      "distance_to_target",
+      "render_time",
+      "pixels",
+      "observation",
+      "reward",
+      "terminated",
+      "truncated",
+      "action",
+      "step_idx",
+      "id"
+    ],
+    "variation_space": {
+      "agent": {
+        "type": "Dict",
+        "value": {
+          "color": [
+            255,
+            0,
+            0
+          ],
+          "position": [
+            159.0536651611328,
+            87.5274658203125
+          ],
+          "radius": [
+            7.0
+          ],
+          "speed": [
+            5.0
+          ]
+        },
+        "repr": "Dict('color': Box(0, 255, (3,), uint8), 'position': Box(14.0, 209.0, (2,), float32), 'radius': Box(7.0, 14.0, (1,), floa"
+      },
+      "background": {
+        "type": "Dict",
+        "value": {
+          "color": [
+            255,
+            255,
+            255
+          ]
+        },
+        "repr": "Dict('color': Box(0, 255, (3,), uint8))"
+      },
+      "door": {
+        "type": "Dict",
+        "value": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "number": 1,
+          "position": [
+            49,
+            49,
+            49
+          ],
+          "size": [
+            14,
+            14,
+            14
+          ]
+        },
+        "repr": "Dict('color': Box(0, 255, (3,), uint8), 'number': Discrete(3, start=1), 'position': MultiDiscrete([224 224 224]), 'size'"
+      },
+      "rendering": {
+        "type": "Dict",
+        "value": {
+          "render_target": 0
+        },
+        "repr": "Dict('render_target': Discrete(2))"
+      },
+      "target": {
+        "type": "Dict",
+        "value": {
+          "color": [
+            0,
+            255,
+            0
+          ],
+          "position": [
+            99.82538604736328,
+            81.18130493164062
+          ],
+          "radius": [
+            7.0
+          ]
+        },
+        "repr": "Dict('color': Box(0, 255, (3,), uint8), 'position': Box(14.0, 209.0, (2,), float32), 'radius': Box(7.0, 14.0, (1,), floa"
+      },
+      "task": {
+        "type": "Dict",
+        "value": {
+          "min_steps": 25
+        },
+        "repr": "Dict('min_steps': Discrete(100, start=15))"
+      },
+      "wall": {
+        "type": "Dict",
+        "value": {
+          "axis": 1,
+          "border_color": [
+            0,
+            0,
+            0
+          ],
+          "color": [
+            0,
+            0,
+            0
+          ],
+          "thickness": 10
+        },
+        "repr": "Dict('axis': Discrete(2), 'border_color': Box(0, 255, (3,), uint8), 'color': Box(0, 255, (3,), uint8), 'thickness': Disc"
+      }
+    },
+    "attrs": {
+      "BORDER_SIZE": 14,
+      "DOT_STD": 7.0,
+      "IMG_SIZE": 224,
+      "MAX_DOOR": 3,
+      "MAX_SPEED": 10.5,
+      "PADDING": 14,
+      "WALL_CENTER": 112,
+      "WALL_WIDTH_DEFAULT": 10,
+      "_is_protocol": false,
+      "_np_random_seed": 0,
+      "env_name": "TwoRoom",
+      "np_random_seed": 0,
+      "num_doors": 1,
+      "render_mode": "rgb_array",
+      "render_target_flag": false,
+      "wall_axis": 1,
+      "wall_pos": 112.0,
+      "wall_thickness": 10
+    },
+    "methods": [
+      "_check_door_fit",
+      "_constrain_agent_not_in_wall",
+      "_constrain_target_by_min_steps",
+      "_get_info",
+      "_get_obs",
+      "_in_any_door_1d",
+      "_render_frame",
+      "_set_goal_state",
+      "_set_state",
+      "_wall_and_door_masks",
+      "render",
+      "reset",
+      "step"
+    ],
+    "same_seed_max_pix_diff": 0,
+    "diff_seed_pix_mae": 2.1579506397247314,
+    "replay_10step_max_pix_diff": 0
+  },
+  "parity_and_rollouts": {
+    "visual_parity": {
+      "default": {
+        "pix_mae": 0.06383928582072258,
+        "emb_mse": 0.027791512571275233
+      }
+    },
+    "emb_mean": 0.02044411189854145,
+    "emb_std": 0.9172225594520569
+  },
+  "eps_sweep": {
+    "anchors_tested": 16,
+    "sweep": {
+      "0.0001": {
+        "eps": 0.0001,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 1.0,
+        "med_tr_pix": 2.8718431240536226,
+        "med_tr_emb": 273284.2068115852,
+        "D_G_med": 0.3541377200802337,
+        "th1_med": 23.34008398677326,
+        "k_env_med": 2.121642364271215,
+        "k_mod_med": 2.9678745027804405,
+        "gain_med": 0.06815012920776489,
+        "cos_med": 0.06632475270257328
+      },
+      "0.0003": {
+        "eps": 0.0003,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 1.0,
+        "med_tr_pix": 0.41827497344745734,
+        "med_tr_emb": 38615.87192898174,
+        "D_G_med": 0.525738981347216,
+        "th1_med": 51.28065085431382,
+        "k_env_med": 2.02946144762067,
+        "k_mod_med": 2.9670192198734218,
+        "gain_med": 0.17685156146516645,
+        "cos_med": 0.15127527149691467
+      },
+      "0.001": {
+        "eps": 0.001,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 2.0,
+        "med_tr_pix": 0.06298739838716556,
+        "med_tr_emb": 6990.88534983478,
+        "D_G_med": 0.35498306143146285,
+        "th1_med": 32.950409166764416,
+        "k_env_med": 2.281828975819063,
+        "k_mod_med": 2.9668548775045958,
+        "gain_med": 0.48225250688188975,
+        "cos_med": 0.6216713596750267
+      },
+      "0.003": {
+        "eps": 0.003,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 4.0,
+        "med_tr_pix": 0.025152367917666486,
+        "med_tr_emb": 1792.4423661869637,
+        "D_G_med": 0.17424635431574523,
+        "th1_med": 12.749518787220063,
+        "k_env_med": 2.3205596399047606,
+        "k_mod_med": 2.9664980521194915,
+        "gain_med": 0.8833909960006684,
+        "cos_med": 0.8192114553532043
+      },
+      "0.01": {
+        "eps": 0.01,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 11.5,
+        "med_tr_pix": 0.020207219261295616,
+        "med_tr_emb": 1375.7996438556834,
+        "D_G_med": 0.09312667876218353,
+        "th1_med": 4.888265056211626,
+        "k_env_med": 2.7942468743893705,
+        "k_mod_med": 2.9609125103837357,
+        "gain_med": 0.9992035910082225,
+        "cos_med": 0.947739897635232
+      },
+      "0.03": {
+        "eps": 0.03,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 33.5,
+        "med_tr_pix": 0.019669817000647703,
+        "med_tr_emb": 1379.0754539126447,
+        "D_G_med": 0.05846824458902415,
+        "th1_med": 2.420763392329457,
+        "k_env_med": 2.978066818598759,
+        "k_mod_med": 2.9144296743607203,
+        "gain_med": 0.9914801707928993,
+        "cos_med": 0.969719155654923
+      },
+      "0.1": {
+        "eps": 0.1,
+        "zero_pix_pct": 0.0,
+        "zero_emb_pct": 0.0,
+        "med_max_pix_diff": 106.0,
+        "med_tr_pix": 0.01854653467381408,
+        "med_tr_emb": 1030.8138306191272,
+        "D_G_med": 0.04090523847045205,
+        "th1_med": 1.665797261389931,
+        "k_env_med": 2.712148306780306,
+        "k_mod_med": 2.547972627371386,
+        "gain_med": 1.0112922199073622,
+        "cos_med": 0.9782011951249683
+      }
+    },
+    "clean_eps": [
+      0.0001,
+      0.0003,
+      0.001,
+      0.003,
+      0.01,
+      0.03,
+      0.1
+    ]
+  },
+  "elapsed_sec": 71.0
+}
