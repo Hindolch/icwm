@@ -4,7 +4,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 > **Note:** Two-Rooms is **not** evaluated in `arXiv:2610.31716`, so there are no external Gram/WAPE anchor-paper targets to match. Validation relies on strict replay determinism, visual/adapter parity, repeatability ICC, structural null invariants, physics-based Free-Space vs. Wall-Contact sanity checks, and closed-loop CEM planning health (`94.0%`).
 >
-> **Companion docs:** `docs/RESEARCH.md` (equations & roadmap) · `docs/OGBENCH_CUBE_PIPELINE.md` (Cube Stage 2 guide) · `docs/PUSHT_PIPELINE.md` (Push-T Stage 2 guide) · `README.md` (Reacher Stage 0/1 summary)
+> **Companion docs:** `docs/RESEARCH.md` (equations & roadmap) · `docs/CUBE_PIPELINE.md` (Cube Stage 2 guide) · `docs/PUSHT_PIPELINE.md` (Push-T Stage 2 guide) · `README.md` (Reacher Stage 0/1 summary)
 
 ---
 
@@ -13,11 +13,11 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 ### 1.1 Dataset & Storage Strategy (Colab / Disk-Constrained Friendly)
 - **Source:** Use the columnar Parquet release (`fracapuano/lewm-tworooms`, `16` shards on `refs/convert/parquet`) instead of downloading images for the full dataset.
 - **Note on HF naming:** Model/dataset repos are **plural** (`quentinll/lewm-tworooms`, `fracapuano/lewm-tworooms`), while the `stable_worldmodel` env ID is **singular** (`swm/TwoRoom-v1`).
-- **Two-tier slim artifact split** (`scripts/prepare_slim_tworooms_from_fracapuano.py`):
+- **Two-tier slim artifact split** (`scripts/prepare_dataset_tworooms.py`):
   1. `artifacts/datasets/tworooms_expert_states.h5`: **all episodes, zero images** (`ep_len`, `ep_offset`, `action` [2-d], `state` [= `pos_agent`, 2-d], `pos_target` [2-d], `proprio` [2-d], `observation` [10-d]) via HTTP column projection on Parquet shards. Used by `reproduce_tworooms.py` and full-dataset action stats.
   2. `artifacts/datasets/tworooms_action_stats.json`: exact full-dataset `StandardScaler` statistics (`910,809` valid non-terminal action steps; terminal steps masked to `NaN`; `mean=[0.00309, -0.05298]`, `std=[0.86755, 0.86864]`).
   3. `artifacts/datasets/tworooms_expert_eval100.h5`: **first 100 episodes with JPEG-decoded `224×224×3` uint8 RGB frames** (`action`, `state`, `pos_target`, `proprio`, `observation`, `pixels`). Used exclusively for `eval_tworooms_cem.py` and Stage 3 closed-loop CEM.
-- **Column aliasing for `World.evaluate`:** `fracapuano/lewm-tworooms` stores `pos_agent` / `proprio` / `pos_target` with **no** column named `state`. `prepare_slim_tworooms_from_fracapuano.py` stores `pos_agent` under `state` so `_set_state(state)` / `_set_goal_state(goal_state)` work identically to Push-T.
+- **Column aliasing for `World.evaluate`:** `fracapuano/lewm-tworooms` stores `pos_agent` / `proprio` / `pos_target` with **no** column named `state`. `prepare_dataset_tworooms.py` stores `pos_agent` under `state` so `_set_state(state)` / `_set_goal_state(goal_state)` work identically to Push-T.
 - **Why JPEG-encoded eval frames are safe here:**
   - `reproduce_tworooms.py` and all `stage2_*_tworooms.py` scripts **never read dataset images**—every context and counterfactual frame is rendered live in `swm/TwoRoom-v1`.
   - On `eval100.h5`, decoded JPEG frames match `render_target=False` live renders closely (`pix MAE = 0.058/255`, `emb MSE = 0.015849`, vs. `pix MAE = 1.067/255`, `emb MSE = 0.033989` for `render_target=True`).
@@ -98,7 +98,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 - [ ] Run `python scripts/assess_tworooms.py --download-ckpt` to download `./lewm-tworooms` (`18,034,478` params) and confirm schema, geometry, `render_target=0`, and `EPS_GRID`.
 
 ### Phase B — Dataset Preparation & Sanity Check
-- [ ] Run `python scripts/prepare_slim_tworooms_from_fracapuano.py --eval-episodes 100` **before** running `eval_tworooms_cem.py` or `reproduce_tworooms.py` (otherwise they fall back to synthetic episodes).
+- [ ] Run `python scripts/prepare_dataset_tworooms.py --eval-episodes 100` **before** running `eval_tworooms_cem.py` or `reproduce_tworooms.py` (otherwise they fall back to synthetic episodes).
 - [ ] Confirm `fixed_door_geometry = True`, terminal actions masked to `NaN`, and `tworooms_action_stats.json` records `910,809` valid steps (`mean=[0.00309, -0.05298]`, `std=[0.86755, 0.86864]`).
 
 ### Phase C — Code-Path Quick Check (Before Full `N=500`)
@@ -134,7 +134,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 ### 3. `render_target=False` Matches Training (And Missing Dataset Triggers Synthetic Fallback)
 - **Visual flag:** Like OGBench Cube (and opposite Push-T), LeWM Two-Rooms was trained with **`render_target = 0`**. Always set both `render_target_flag = False` and `variation_space["rendering"]["render_target"].set_value(0)`.
-- **Fallback gotcha:** Always run `prepare_slim_tworooms_from_fracapuano.py` before `eval_tworooms_cem.py --quick`; otherwise `eval_tworooms_cem.py` silently creates a 20-episode random `tworooms_expert_eval100.h5` that must be deleted/overwritten before running the real benchmark.
+- **Fallback gotcha:** Always run `prepare_dataset_tworooms.py` before `eval_tworooms_cem.py --quick`; otherwise `eval_tworooms_cem.py` silently creates a 20-episode random `tworooms_expert_eval100.h5` that must be deleted/overwritten before running the real benchmark.
 
 ### 4. High Wall-Contact Condition Number (`κ_env` / `κ_model`) Is True Physics
 - **Observed:** Against walls (`n=247`), clamping removes the wall-normal degree of freedom, raising `κ_env` from `2.5 → 7.1` (and up to `500,000` when flush on a wall) while the smooth predictor amplifies eccentricity to **`κ_model = 16.2`** (`2.3×`). Free-Space stays cleanly isotropic (`κ_env = 2.5`, `κ_model = 2.3`).

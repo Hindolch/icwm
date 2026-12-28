@@ -4,7 +4,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 > **Note:** Push-T is **not** evaluated in `arXiv:2610.31716`, so there are no external Gram/WAPE anchor-paper targets to match. Validation relies on strict replay determinism, visual/adapter parity, repeatability ICC, structural null invariants, physics-based Free-Space vs. Contact sanity checks, and published LeWM Push-T CEM planning parity (`~86%` latent-$\ell_2$ baseline comparison in Progress-JEPA).
 >
-> **Companion docs:** `docs/RESEARCH.md` (equations & roadmap) · `docs/OGBENCH_CUBE_PIPELINE.md` (Cube Stage 2 guide) · `README.md` (Reacher Stage 0/1 summary)
+> **Companion docs:** `docs/RESEARCH.md` (equations & roadmap) · `docs/CUBE_PIPELINE.md` (Cube Stage 2 guide) · `README.md` (Reacher Stage 0/1 summary)
 
 ---
 
@@ -12,7 +12,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 ### 1.1 Dataset & Storage Strategy (Colab / Disk-Constrained Friendly)
 - **Source:** Use the columnar Parquet release (`fracapuano/lewm-pusht`, `refs/convert/parquet`) instead of downloading RGB images for the full dataset.
-- **Two-tier slim artifact split** (`scripts/prepare_slim_pusht_from_fracapuano.py`):
+- **Two-tier slim artifact split** (`scripts/prepare_dataset_pusht.py`):
   1. `artifacts/datasets/pusht_expert_states.h5`: **all episodes, zero images** (`ep_len`, `ep_offset`, `action` [2-d], `state` [7-d], `proprio` [4-d]) via HTTP column projection on Parquet shards. Used by `reproduce_pusht.py` and full-dataset action stats.
   2. `artifacts/datasets/pusht_action_stats.json`: exact full-dataset `StandardScaler` statistics (`2,318,051` valid non-terminal action steps; terminal steps masked to `NaN`; `mean=[-0.00792, 0.00691]`, `std=[0.20915, 0.20743]`).
   3. `artifacts/datasets/pusht_expert_eval100.h5`: **first 100 episodes with JPEG-decoded `224×224×3` uint8 RGB frames** (`action`, `state`, `proprio`, `pixels`). Used exclusively for `eval_pusht_cem.py` and Stage 3 closed-loop CEM.
@@ -100,7 +100,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 - [ ] Confirm no leftover `#@title` / `%%writefile` magics in `scripts/*pusht*.py` or `tests/test_pusht_analysis.py`.
 
 ### Phase B — Dataset Preparation & Sanity Check
-- [ ] Run `python scripts/prepare_slim_pusht_from_fracapuano.py --eval-episodes 100`.
+- [ ] Run `python scripts/prepare_dataset_pusht.py --eval-episodes 100`.
 - [ ] Confirm terminal actions masked to `NaN`, action range within `[-1, 1]`, and `pusht_action_stats.json` has `~2.32M` valid steps.
 - [ ] Confirm `pusht_expert_eval100.h5` contains `ep_len`, `ep_offset`, `action` (2-d), `state` (7-d), `proprio` (4-d), and `pixels` (`224×224×3` uint8).
 

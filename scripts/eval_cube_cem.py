@@ -5,7 +5,7 @@ Supports:
   - --quick: 10 eval episodes, 100 samples x 10 steps on the real dataset -> quick_cube_cem_eval.json.
   - --smoke: Uses/collects 4 tiny fallback episodes, 2 eval episodes, 20 samples x 3 steps
              -> smoke_cube_cem_eval.json.
-  - Optional --stats-json pointing to `cube_action_stats.json` (from `prepare_slim_cube_dataset.py`)
+  - Optional --stats-json pointing to `cube_action_stats.json` (from `prepare_dataset_cube_.py`)
     to apply the exact full-dataset StandardScaler even when evaluating on a 100-episode `.h5`.
 """
 

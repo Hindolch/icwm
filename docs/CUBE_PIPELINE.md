@@ -10,7 +10,7 @@ Reference guide for reproducing `arXiv:2610.31716` (Tables 1–6 & Appendices A/
 
 ### 1.1 Dataset & Storage Strategy (Colab / Disk-Constrained Friendly)
 - **Source:** Use the columnar Lance/Parquet release (`fracapuano/lewm-cube`, `10,000` episodes, `2,010,000` steps) instead of downloading the `46.2 GB` compressed / `102 GB` extracted `quentinll/lewm-cube` HDF5.
-- **Two-tier slim artifact split** (`scripts/prepare_slim_cube_from_fracapuano.py`):
+- **Two-tier slim artifact split** (`scripts/prepare_dataset_cube.py`):
   1. `artifacts/datasets/cube_single_expert_states.h5` (~`498 MB`): **all 10,000 episodes, zero images** (`ep_len`, `ep_offset`, `action`, `qpos`, `qvel`) via HTTP column projection on Parquet shards. Used by `reproduce_cube_2610.py` and full-dataset action stats.
   2. `artifacts/datasets/cube_action_stats.json`: exact full-dataset `StandardScaler` statistics (`2,000,000` valid non-terminal action steps; terminal steps masked to `NaN`).
   3. `artifacts/datasets/cube_single_expert_eval100.h5` (~`957 MB`): **first 100 episodes with decoded RGB frames** plus `target_pos` / `target_quat` (extracted from MuJoCo joint `object_joint_0`). Used exclusively for `eval_cube_cem.py` and Stage 3 closed-loop CEM.
@@ -90,7 +90,7 @@ Reference guide for reproducing `arXiv:2610.31716` (Tables 1–6 & Appendices A/
 - [ ] Confirm `scripts/render_stage2_cube_plots.py` has no leftover notebook magic lines (`%%writefile`).
 
 ### Phase B — Dataset Preparation & Sanity Check
-- [ ] Run `python scripts/prepare_slim_cube_from_fracapuano.py --eval-episodes 100`.
+- [ ] Run `python scripts/prepare_dataset_cube.py --eval-episodes 100`.
 - [ ] Confirm `n_eps=10000`, `total_steps=2,010,000`, terminal actions masked to `NaN` (`frac_nan=1.000`).
 - [ ] Confirm `cube_single_expert_eval100.h5` contains `action`, `qpos` (21-d), `qvel` (20-d), `pixels` (224×224×3 uint8), `target_pos` (3-d), and `target_quat` (4-d).
 - [ ] Verify dataset-frame vs. marker-hidden live MuJoCo render `emb MSE` is negligible (`< 1e-3`, not `~1.0`).
