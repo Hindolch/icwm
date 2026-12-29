@@ -5,7 +5,7 @@ Supports:
   - --quick: 10 eval episodes, 100 samples x 10 steps on the real dataset -> quick_cube_cem_eval.json.
   - --smoke: Uses/collects 4 tiny fallback episodes, 2 eval episodes, 20 samples x 3 steps
              -> smoke_cube_cem_eval.json.
-  - Optional --stats-json pointing to `cube_action_stats.json` (from `prepare_dataset_cube_.py`)
+  - Optional --stats-json pointing to `cube_action_stats.json` (from `prepare_dataset_cube.py`)
     to apply the exact full-dataset StandardScaler even when evaluating on a 100-episode `.h5`.
 """
 
@@ -230,6 +230,7 @@ def main() -> None:
     parser.add_argument("--cem-topk", type=int, default=None)
     parser.add_argument("--cem-var-scale", type=float, default=1.0)
     parser.add_argument("--cem-batch-size", type=int, default=1)
+    parser.add_argument("--chunk-size", type=int, default=20, help="Max simultaneous envs per CEM chunk")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--out-json", type=Path, default=None)
@@ -337,67 +338,96 @@ def main() -> None:
     eval_episodes, eval_starts = sample_eval_starts(
         dataset, num_eval=num_eval, goal_offset_steps=args.goal_offset, seed=args.seed
     )
-    print(f"\n[Eval:{mode_name}] Running native CEM on {num_eval} OGBench Cube episodes...")
 
-    world = swm.World(
-        env_name="swm/OGBCube-v0",
-        num_envs=num_eval,
-        max_episode_steps=2 * eval_budget,
-        image_shape=(224, 224),
-        env_type="single",
+    chunk_size = max(1, min(args.chunk_size, num_eval))
+    n_chunks = (num_eval + chunk_size - 1) // chunk_size
+    print(
+        f"\n[Eval:{mode_name}] Running native CEM on {num_eval} OGBench Cube episodes "
+        f"in {n_chunks} chunk(s) of <= {chunk_size}..."
     )
 
-    for e in world.envs.envs:
-        eu = e.unwrapped
-        if hasattr(eu, "_visualize_info"):
-            eu._visualize_info = False
-        if hasattr(eu, "_cube_target_geom_ids_list") and hasattr(eu, "_model"):
-            for gids in eu._cube_target_geom_ids_list:
-                for gid in gids:
-                    eu._model.geom(gid).rgba[3] = 0.0
-
-    plan_config = swm.PlanConfig(
-        horizon=args.horizon,
-        receding_horizon=args.receding_horizon,
-        action_block=args.action_block,
-    )
-    solver = swm.solver.CEMSolver(
-        model=model,
-        batch_size=args.cem_batch_size,
-        num_samples=cem_samples,
-        var_scale=args.cem_var_scale,
-        n_steps=cem_steps,
-        topk=cem_topk,
-        device=device,
-        seed=args.seed,
-    )
-    policy = swm.policy.WorldModelPolicy(
-        solver=solver,
-        config=plan_config,
-        process={"action": action_scaler},
-        transform={"pixels": img_tf, "goal": img_tf},
-    )
-    world.set_policy(policy)
-
-    callables = infer_cube_callables(world, dataset)
-    video_dir = out_json.parent / f"{mode_name}_cube_cem_videos" if args.save_video else None
-
+    all_succ: list[bool] = []
+    callables = None
     t0 = time.time()
-    metrics = world.evaluate(
-        dataset=dataset,
-        start_steps=eval_starts,
-        goal_offset=args.goal_offset,
-        eval_budget=eval_budget,
-        episodes_idx=eval_episodes,
-        callables=callables,
-        video=video_dir,
-    )
-    elapsed = time.time() - t0
-    world.close()
+    for c_idx in range(n_chunks):
+        s0 = c_idx * chunk_size
+        s1 = min(s0 + chunk_size, num_eval)
+        c_eps = eval_episodes[s0:s1]
+        c_starts = eval_starts[s0:s1]
+        n_c = len(c_eps)
 
-    ep_succ = np.asarray(metrics["episode_successes"], dtype=bool)
-    success_rate = float(metrics["success_rate"])
+        world = swm.World(
+            env_name="swm/OGBCube-v0",
+            num_envs=n_c,
+            max_episode_steps=2 * eval_budget,
+            image_shape=(224, 224),
+            env_type="single",
+        )
+
+        # Hide translucent target markers visually in every chunk's envs
+        for e in world.envs.envs:
+            eu = e.unwrapped
+            if hasattr(eu, "_visualize_info"):
+                eu._visualize_info = False
+            if hasattr(eu, "_cube_target_geom_ids_list") and hasattr(eu, "_model"):
+                for gids in eu._cube_target_geom_ids_list:
+                    for gid in gids:
+                        eu._model.geom(gid).rgba[3] = 0.0
+
+        plan_config = swm.PlanConfig(
+            horizon=args.horizon,
+            receding_horizon=args.receding_horizon,
+            action_block=args.action_block,
+        )
+        solver = swm.solver.CEMSolver(
+            model=model,
+            batch_size=args.cem_batch_size,
+            num_samples=cem_samples,
+            var_scale=args.cem_var_scale,
+            n_steps=cem_steps,
+            topk=cem_topk,
+            device=device,
+            seed=args.seed + c_idx,
+        )
+        policy = swm.policy.WorldModelPolicy(
+            solver=solver,
+            config=plan_config,
+            process={"action": action_scaler},
+            transform={"pixels": img_tf, "goal": img_tf},
+        )
+        world.set_policy(policy)
+
+        if callables is None:
+            callables = infer_cube_callables(world, dataset)
+
+        video_dir = (
+            out_json.parent / f"{mode_name}_cube_cem_videos" / f"chunk_{c_idx}"
+            if args.save_video
+            else None
+        )
+        tc0 = time.time()
+        metrics = world.evaluate(
+            dataset=dataset,
+            start_steps=c_starts,
+            goal_offset=args.goal_offset,
+            eval_budget=eval_budget,
+            episodes_idx=c_eps,
+            callables=callables,
+            video=video_dir,
+        )
+        world.close()
+
+        ep_succ_c = np.asarray(metrics["episode_successes"], dtype=bool)
+        all_succ.extend(ep_succ_c.tolist())
+        print(
+            f"  [Chunk {c_idx + 1}/{n_chunks}] {int(ep_succ_c.sum())}/{n_c} "
+            f"({float(metrics['success_rate']):.1f}%) in {time.time() - tc0:.1f}s"
+        )
+
+    elapsed = time.time() - t0
+    ep_succ = np.asarray(all_succ, dtype=bool)
     n_succ = int(ep_succ.sum())
+    success_rate = float(n_succ / num_eval * 100.0)
     print(
         f"\n================ CUBE CEM RESULTS ({mode_name}) ================\n"
         f"Success rate: {success_rate:.2f}% ({n_succ}/{num_eval})\n"
@@ -417,6 +447,7 @@ def main() -> None:
         "dataset_path": str(dataset_path),
         "stats_json": str(stats_path) if stats_path is not None else None,
         "num_eval": num_eval,
+        "chunk_size": chunk_size,
         "goal_offset": args.goal_offset,
         "eval_budget": eval_budget,
         "cem_config": {

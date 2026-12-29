@@ -1,4 +1,4 @@
-"""Unit, physical-metric, plotting, and arXiv:2610.31716 parity tests for OGBench Cube."""
+"""Unit, physical-metric, bank/cache integrity, plotting, and parity tests for OGBench Cube."""
 
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn as nn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from icwm.action_geometry import (
     CUBE_2610_TARGETS,
@@ -34,11 +36,14 @@ from icwm.plots import (
 CKPT_DIR = REPO_ROOT / "lewm-cube"
 BANK_PATH = REPO_ROOT / "artifacts" / "banks" / "cube_anchors_v1.npz"
 REPRO_JSON = REPO_ROOT / "artifacts" / "cube_2610_repro_n500.json"
+ENC_CACHE_PATH = REPO_ROOT / "artifacts" / "caches" / "cube_enc_layers.npz"
+PRED_CACHE_PATH = REPO_ROOT / "artifacts" / "caches" / "cube_pred_layers.npz"
 
 SMOKE_BANK_PATH = REPO_ROOT / "artifacts" / "banks" / "smoke_cube_anchors_v1.npz"
 SMOKE_REPRO_JSON = REPO_ROOT / "artifacts" / "smoke_cube_2610_repro.json"
 QUICK_BANK_PATH = REPO_ROOT / "artifacts" / "banks" / "quick_cube_anchors_v1.npz"
 QUICK_REPRO_JSON = REPO_ROOT / "artifacts" / "quick_cube_2610_repro.json"
+CUBE_HELDOUT_BASE_SEED = 20261021
 
 
 class TestCubeActionGeometry(unittest.TestCase):
@@ -100,6 +105,39 @@ class TestCubeActionGeometry(unittest.TestCase):
             m, d_ref.qpos, d_ref.qvel, d_pert.qpos, d_pert.qvel, horizon_sec=0.25, dof_scales=scales
         )
         self.assertEqual(pv.shape, (16,))
+
+    def test_fit_residual_tuned_lens_synthetic(self) -> None:
+        from stage2_localize_predictor_cube import fit_residual_tuned_lens
+
+        class _DummyModel:
+            training = False
+
+        class _DummyAdapter:
+            model = _DummyModel()
+
+            def __init__(self, W_out: torch.Tensor) -> None:
+                self.W_out = W_out
+
+            def logit_lens(self, h: torch.Tensor) -> torch.Tensor:
+                return torch.tanh(h) @ self.W_out.T
+
+        torch.manual_seed(0)
+        d = 16
+        W_out = torch.randn(d, d) * 0.3
+        adapter = _DummyAdapter(W_out)
+        H = torch.randn(64, d)
+        Z = adapter.logit_lens(1.4 * H + 0.2)
+
+        with torch.no_grad():
+            loss_before = float(torch.mean((adapter.logit_lens(H) - Z) ** 2))
+        delta = fit_residual_tuned_lens(
+            adapter, H.numpy(), Z.numpy(), device="cpu", steps=120, lr=5e-2, weight_decay=1e-4
+        )
+        self.assertFalse(delta.training)
+        self.assertFalse(adapter.model.training)
+        with torch.no_grad():
+            loss_after = float(torch.mean((adapter.logit_lens(H + delta(H)) - Z) ** 2))
+        self.assertLess(loss_after, loss_before * 0.2)
 
     def test_plots_smoke_render_cube_schema(self) -> None:
         import matplotlib
@@ -211,6 +249,23 @@ class TestCubeActionGeometry(unittest.TestCase):
         self.assertEqual(bank.embed_dim, 192)
         self.assertTrue(np.all(np.isfinite(bank.J_env_emb)))
         self.assertTrue(np.all(np.isfinite(bank.J_mod_emb)))
+        self.assertLessEqual(float(np.max(np.abs(bank.base_actions))), 0.99 + 1e-9)
+
+        with np.load(bank_path) as d:
+            for k in ("mocap_pos10", "mocap_quat10", "ctrl10", "r_pose_centered", "r_posevel_centered", "r_pix_centered"):
+                self.assertIn(k, d.files)
+            self.assertEqual(d["qpos10"].shape[1], 21)
+            self.assertEqual(d["qvel10"].shape[1], 20)
+
+        for ei in range(bank.G_env_emb.shape[0]):
+            self.assertGreater(float(np.trace(bank.G_env_emb[ei], axis1=1, axis2=2).min()), 1e-6)
+            self.assertGreater(float(np.trace(bank.G_mod_emb[ei], axis1=1, axis2=2).min()), 1e-12)
+            self.assertGreater(float(np.trace(bank.G_env_pix[ei], axis1=1, axis2=2).min()), 1e-12)
+
+        rng_ho = np.random.default_rng(CUBE_HELDOUT_BASE_SEED + int(bank.sample_ids[0]))
+        v_raw = rng_ho.standard_normal((bank.n_heldout, bank.action_dim))
+        v_exp = v_raw / np.linalg.norm(v_raw, axis=1, keepdims=True)
+        np.testing.assert_allclose(bank.v_heldout[0], v_exp, atol=1e-12)
 
         rep = json.loads(repro_path.read_text(encoding="utf-8"))
         self.assertEqual(rep["meta"]["mode"], expected_mode)
@@ -270,9 +325,35 @@ class TestCubeActionGeometry(unittest.TestCase):
             )
             self.assertLess(compute_gram_metrics(bank.J_mod_emb[0, idx], J_rec, top_k=2)["D_G"], 1e-4)
 
+    def test_cube_stage2_npz_caches(self) -> None:
+        if not (BANK_PATH.exists() and ENC_CACHE_PATH.exists() and PRED_CACHE_PATH.exists()):
+            self.skipTest("Requires cube bank + Stage 2 enc/pred .npz caches.")
+        bank = load_counterfactual_bank(BANK_PATH)
+        n, d_a = bank.n_anchors, bank.action_dim
+
+        with np.load(ENC_CACHE_PATH) as enc:
+            self.assertEqual(enc["J_cls"].shape, (14, 3, n, 192, d_a))
+            self.assertEqual(enc["G_patch"].shape, (14, 3, n, d_a, d_a))
+            self.assertTrue(np.all(np.isfinite(enc["J_cls"])))
+            self.assertTrue(np.all(np.isfinite(enc["G_patch"])))
+
+        with np.load(PRED_CACHE_PATH) as pred:
+            self.assertEqual(pred["J_raw"].shape, (9, 3, n, 192, d_a))
+            self.assertEqual(pred["J_logit"].shape, (7, 3, n, 192, d_a))
+            self.assertTrue(np.all(np.isfinite(pred["J_raw"])))
+            self.assertTrue(np.all(np.isfinite(pred["J_logit"])))
+            tr, te = pred["train_mask"].astype(bool), pred["test_mask"].astype(bool)
+            self.assertTrue(np.array_equal(tr ^ te, np.ones(n, dtype=bool)))
+            self.assertTrue(set(bank.episode_ids[tr]).isdisjoint(set(bank.episode_ids[te])))
+            for i in range(min(10, n)):
+                dg = compute_gram_metrics(bank.J_mod_emb[0, i], pred["J_logit"][-1, 0, i], top_k=2)["D_G"]
+                self.assertLess(dg, 1e-3)
+
     def test_cube_repro_report_gates_and_targets(self) -> None:
         if not REPRO_JSON.exists():
             self.skipTest("Requires artifacts/cube_2610_repro_n500.json from reproduce_cube_2610.py.")
+        if BANK_PATH.exists():
+            self._assert_bank_and_repro_valid(BANK_PATH, REPRO_JSON, "full")
         rep = json.loads(REPRO_JSON.read_text(encoding="utf-8"))
         gates = rep["meta"]["replay_gates"]
         self.assertLessEqual(gates["max_ctx_pix_diff"], 1)
@@ -285,6 +366,7 @@ class TestCubeActionGeometry(unittest.TestCase):
         t13 = CUBE_2610_TARGETS["scales"]["0.001"]
         self.assertAlmostEqual(s13["wape_model_pct"], t13["wape_model_pct"], delta=6.0)
         self.assertAlmostEqual(s13["wape_oracle_pct"], t13["wape_oracle_pct"], delta=6.0)
+        self.assertAlmostEqual(s13["wape_onesided_pct"], t13["wape_onesided_env_pct"], delta=5.0)
 
 
 if __name__ == "__main__":
