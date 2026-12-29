@@ -96,6 +96,7 @@ def plot_tworooms_freespace_vs_collision(
         ax.set_xticks(xa); ax.set_xticklabels([f"L{i}" for i in range(nl)])
         ax.set_ylabel("Sufficiency $\\|J_l^{\\mathrm{suff}}\\| / \\|J_{\\mathrm{full}}\\|$")
         ax.set_title("D. AdaLN Single-Layer Sufficiency (ε = 1e-2)")
+        ax.set_ylim(0, max(max(fs), max(cs)) * 1.24)
         ax.legend(loc="upper right", fontsize=8.5)
 
     fig.tight_layout(rect=[0, 0, 1, 0.96])

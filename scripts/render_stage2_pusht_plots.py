@@ -110,6 +110,8 @@ def plot_pusht_freespace_vs_contact(
     xl = np.arange(len(sk))
     ax.plot(xl, [free_r["scales"][k]["D_G_median"] for k in sk], "-o", color=PALETTE["teal"], lw=2.2, label="Free-Space $D_G$")
     ax.plot(xl, [cont_r["scales"][k]["D_G_median"] for k in sk], "-s", color=PALETTE["orange"], lw=2.2, label="Contact $D_G$")
+    dg_vals_b = [free_r["scales"][k]["D_G_median"] for k in sk] + [cont_r["scales"][k]["D_G_median"] for k in sk]
+    ax.set_ylim(min(dg_vals_b) * 0.85, max(dg_vals_b) * 1.18)
     ax.set_xticks(xl); ax.set_xticklabels(slbl)
     ax.set_ylabel("Median $D_G$ ↓")
     ax.set_title("B. Gram Discrepancy & Held-Out WAPE Across Scales")
@@ -144,6 +146,7 @@ def plot_pusht_freespace_vs_contact(
         ax.set_xticks(xa); ax.set_xticklabels([f"L{i}" for i in range(nl)])
         ax.set_ylabel("Sufficiency $\\|J_l^{\\mathrm{suff}}\\| / \\|J_{\\mathrm{full}}\\|$")
         ax.set_title(f"D. AdaLN Single-Layer Sufficiency ({slbl[2]})")
+        ax.set_ylim(0, max(max(fs), max(cs)) * 1.28)
         ax.legend(loc="upper right", fontsize=8.5)
 
     fig.tight_layout(rect=[0, 0, 1, 0.96])
