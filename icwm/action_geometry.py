@@ -5,7 +5,10 @@ OGBench Cube (d_a=5), Push-T (d_a=2), and any action-conditioned JEPA world mode
 
 * Matched finite-scale Gram discrepancy ``D_G``, top-1 / top-k principal angles,
   condition numbers ``kappa``, absolute gain ratio ``S_model / S_env``.
-* Calibration references (Isotropic, Haar orthogonal rotation, derangement shuffle)
+* Exact Appendix D.1 (arXiv:2610.31716) MuJoCo physical-pose and pose+velocity
+  metrics supporting mixed translational (0.1 m) and rotational (1 rad) DOFs.
+* Calibration references (Isotropic, Haar orthogonal rotation, derangement shuffle),
+  two-way single-measure absolute-agreement ICC / Spearman repeatability checks,
   and episode-cluster bootstrap 95% confidence intervals (seed 42, 2,000 draws).
 * Held-out directional response WAPE (centered, one-sided, oracle gain, and
   non-oracle calibration-split gain rescaling).
@@ -28,6 +31,186 @@ import numpy as np
 
 
 # ---------------------------------------------------------------------------
+# Reference Targets from Vasilev & Nayak (arXiv:2610.31716, Tables 1-6 & App. C/D)
+# ---------------------------------------------------------------------------
+
+REACHER_2610_TARGETS: Dict[str, Any] = {
+    "n_anchors": 458,
+    "action_dim": 2,
+    "scales": {
+        "0.001": {
+            "D_G": 0.465,
+            "D_G_ci95": [0.423, 0.500],
+            "D_G_iqr": [0.270, 0.708],
+            "theta1_deg": 36.03,
+            "theta1_iqr_deg": [18.04, 53.85],
+            "kappa_env": 4.49,
+            "kappa_model": 4.50,
+            "gain_ratio_approx": 0.80,
+            "paired_model_minus_shuffle": -0.047,
+            "paired_model_minus_shuffle_ci95": [-0.071, -0.014],
+            "wape_env_pct": 17.0,
+            "wape_iso_pct": 26.2,
+            "wape_model_pct": 33.2,
+            "wape_onesided_env_pct": 32.0,
+        },
+        "0.003": {"D_G": 0.308, "theta1_deg": 20.70, "wape_model_pct": 20.6},
+        "0.01": {"D_G": 0.141, "theta1_deg": 8.89, "wape_model_pct": 10.3},
+    },
+    "table6_cross_scale": {
+        "phys_pose_gram_change": 9.3e-7,
+        "pixels_gram_change": 0.113,
+        "env_emb_gram_change": 0.433,
+        "model_emb_top1_rot_deg": 0.01,
+    },
+    "replay_gates": {
+        "max_ctx_pix_diff": 0,
+        "max_branch_pix_diff": 0,
+        "max_qpos_diff": 1e-12,
+        "max_qvel_diff": 1e-12,
+    },
+}
+
+CUBE_2610_TARGETS: Dict[str, Any] = {
+    "n_anchors": 500,
+    "action_dim": 5,
+    "scales": {
+        "0.001": {
+            "D_G": 0.508,
+            "D_G_ci95": [0.487, 0.529],
+            "D_G_iqr": [0.397, 0.633],
+            "theta1_deg": 41.52,
+            "theta1_iqr_deg": [25.03, 66.09],
+            "top2_angle_deg": 40.27,
+            "top2_iqr_deg": [27.13, 58.12],
+            "gap1_ge_01_n": 449,
+            "gap1_ge_01_theta1_deg": 41.09,
+            "gap2_ge_01_n": 302,
+            "gap2_ge_01_top2_deg": 34.66,
+            "kappa_env": 2840.0,
+            "kappa_model": 10700.0,
+            "kappa_env_floor_pct": 32.4,
+            "kappa_model_floor_pct": 0.0,
+            "gain_ratio_approx": 0.50,
+            "paired_model_minus_shuffle": -0.059,
+            "paired_model_minus_shuffle_ci95": [-0.074, -0.029],
+            "wape_env_pct": 28.0,
+            "wape_iso_pct": 38.2,
+            "wape_model_pct": 56.4,
+            "wape_oracle_pct": 32.3,
+            "wape_onesided_env_pct": 43.0,
+            "wape_pose_pct_lt": 0.04,
+            "wape_pix_pct": 14.83,
+        },
+        "0.01": {
+            "D_G": 0.271,
+            "theta1_deg": 20.96,
+        },
+    },
+    "table6_cross_scale": {
+        "phys_pose_gram_change": 0.027,
+        "phys_posevel_gram_change": 0.0266,
+        "pixels_gram_change": 0.0808,
+        "env_emb_gram_change": 0.4853,
+        "env_emb_top1_rot_deg": 38.99,
+        "model_emb_top1_rot_deg": 0.01,
+    },
+    "repeatability": {
+        "n_repeat_anchors": 50,
+        "n_repeats": 3,
+        "repeat_icc": 1.0,
+        "cross_scale_icc": 0.220,
+        "cross_scale_spearman_range": [0.220, 0.432],
+    },
+    "replay_gates": {
+        "max_ctx_pix_diff": 1,  # Appendix D.4: intermittent 1-level RGB tolerance
+        "max_branch_pix_diff": 1,
+        "max_qpos_diff": 1e-12,
+        "max_qvel_diff": 1e-12,
+        "max_response_rel_diff": 0.01,  # Appendix D.4: 1% response consistency gate
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Appendix D.1 Physical-Pose & Pose+Velocity Metrics (Reacher & Cube)
+# ---------------------------------------------------------------------------
+
+
+def compute_physical_pose_scales(
+    mj_model: Any,
+    trans_scale_m: float = 0.1,
+    rot_scale_rad: float = 1.0,
+) -> np.ndarray:
+    """Return per-DOF divisor vector of length ``mj_model.nv`` (arXiv:2610.31716 App. D.1).
+
+    Translational DOFs (slide joints, plus the 3 linear tangent DOFs of a free joint)
+    are divided by ``0.1 m``; rotational DOFs (hinge, ball, and the 3 angular tangent
+    DOFs of a free joint) are divided by ``1 rad``.
+    """
+    import mujoco
+
+    nv = int(mj_model.nv)
+    scales = np.ones(nv, dtype=np.float64) * rot_scale_rad
+    for j in range(int(mj_model.njnt)):
+        jtype = int(mj_model.jnt_type[j])
+        dof_adr = int(mj_model.jnt_dofadr[j])
+        if dof_adr < 0:
+            continue
+        if jtype == int(mujoco.mjtJoint.mjJNT_SLIDE):
+            scales[dof_adr] = trans_scale_m
+        elif jtype == int(mujoco.mjtJoint.mjJNT_FREE):
+            scales[dof_adr : dof_adr + 3] = trans_scale_m
+            scales[dof_adr + 3 : dof_adr + 6] = rot_scale_rad
+        elif jtype in (int(mujoco.mjtJoint.mjJNT_BALL), int(mujoco.mjtJoint.mjJNT_HINGE)):
+            n_dof = 3 if jtype == int(mujoco.mjtJoint.mjJNT_BALL) else 1
+            scales[dof_adr : dof_adr + n_dof] = rot_scale_rad
+    return scales
+
+
+def phys_pose_tangent(
+    mj_model: Any,
+    qpos_ref: np.ndarray,
+    qpos_pert: np.ndarray,
+    dof_scales: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """Appendix D.1 physical-pose tangent vector ``dq / (scales * sqrt(nv))``."""
+    import mujoco
+
+    nv = int(mj_model.nv)
+    if dof_scales is None:
+        dof_scales = compute_physical_pose_scales(mj_model)
+    dq = np.zeros(nv, dtype=np.float64)
+    mujoco.mj_differentiatePos(mj_model, dq, 1.0, qpos_ref, qpos_pert)
+    return (dq / dof_scales) / np.sqrt(nv)
+
+
+def phys_pose_vel_vec(
+    mj_model: Any,
+    qpos_ref: np.ndarray,
+    qvel_ref: np.ndarray,
+    qpos_pert: np.ndarray,
+    qvel_pert: np.ndarray,
+    horizon_sec: float,
+    dof_scales: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """Appendix D.1 supplemental pose+velocity vector."""
+    nv = int(mj_model.nv)
+    if dof_scales is None:
+        dof_scales = compute_physical_pose_scales(mj_model)
+    p_vec = phys_pose_tangent(mj_model, qpos_ref, qpos_pert, dof_scales=dof_scales)
+    dv = np.asarray(qvel_pert, dtype=np.float64) - np.asarray(qvel_ref, dtype=np.float64)
+    v_vec = (float(horizon_sec) * (dv / dof_scales)) / np.sqrt(nv)
+    return np.concatenate([p_vec, v_vec], axis=0) / np.sqrt(2.0)
+
+
+def pixels_metric_vec(im_hwc: np.ndarray) -> np.ndarray:
+    """Appendix D.1 pixel metric: flattened RGB divided by ``255 * sqrt(N_RGB)``."""
+    flat = np.asarray(im_hwc, dtype=np.float64).reshape(-1)
+    return flat / (255.0 * np.sqrt(flat.size))
+
+
+# ---------------------------------------------------------------------------
 # Core Gram & Signed-Jacobian Metrics
 # ---------------------------------------------------------------------------
 
@@ -36,6 +219,8 @@ def compute_gram_metrics(
     J_env: np.ndarray,
     J_model: np.ndarray,
     top_k: int = 2,
+    floor_rel: float = 1e-6,
+    floor_abs: float = 1e-12,
 ) -> Dict[str, Any]:
     """Compute local action-geometry and signed Jacobian metrics for one anchor.
 
@@ -46,6 +231,10 @@ def compute_gram_metrics(
             signed Jacobian alignment is computed whenever ``D_mod == D_env``.
         top_k: Subspace dimension for principal-angle check when ``d_a > top_k``
             (e.g., ``top_k=2`` for 5-D Cube).
+        floor_rel: Relative eigenvalue floor for condition number ``kappa``
+            (default ``1e-6``; pass ``1e-8`` for Appendix C floor-sensitivity checks).
+        floor_abs: Absolute eigenvalue floor for condition number ``kappa``
+            (default ``1e-12``).
     """
     J_env = np.asarray(J_env, dtype=np.float64)
     J_model = np.asarray(J_model, dtype=np.float64)
@@ -73,8 +262,8 @@ def compute_gram_metrics(
     ev_e, vec_e = ev_e[::-1], vec_e[:, ::-1]
     ev_m, vec_m = ev_m[::-1], vec_m[:, ::-1]
 
-    floor_thresh_e = max(1e-6 * float(ev_e[0]), 1e-12)
-    floor_thresh_m = max(1e-6 * float(ev_m[0]), 1e-12)
+    floor_thresh_e = max(floor_rel * float(ev_e[0]), floor_abs)
+    floor_thresh_m = max(floor_rel * float(ev_m[0]), floor_abs)
     k_env = float(ev_e[0]) / max(float(ev_e[-1]), floor_thresh_e)
     k_mod = float(ev_m[0]) / max(float(ev_m[-1]), floor_thresh_m)
 
@@ -89,6 +278,8 @@ def compute_gram_metrics(
 
     gap1_e = float((ev_e[0] - ev_e[1]) / tr_e) if d_a >= 2 else 1.0
     gap1_m = float((ev_m[0] - ev_m[1]) / tr_m) if d_a >= 2 else 1.0
+    gap2_e = float((ev_e[1] - ev_e[2]) / tr_e) if d_a >= 3 else 0.0
+    gap2_m = float((ev_m[1] - ev_m[2]) / tr_m) if d_a >= 3 else 0.0
 
     # Signed Jacobian alignment (only well-defined in a shared output space D_mod == D_env)
     cos_signed: Optional[float] = None
@@ -116,6 +307,8 @@ def compute_gram_metrics(
         "floor_model": bool(ev_m[-1] < floor_thresh_m),
         "gap1_env": gap1_e,
         "gap1_model": gap1_m,
+        "gap2_env": gap2_e,
+        "gap2_model": gap2_m,
         "gain_ratio": gain_ratio,
         "tr_env": tr_e,
         "tr_model": tr_m,
@@ -233,6 +426,62 @@ def compute_calibration_references(
     return {"D_iso": d_iso, "D_rot": d_rot, "D_shuffle": d_shuf}
 
 
+def compute_icc_2way_single_abs(matrix: np.ndarray) -> float:
+    """Two-way single-measure absolute-agreement ICC(2,1) / ICC(A,1) (arXiv:2610.31716 App. A.4).
+
+    Args:
+        matrix: Array of shape ``(n_targets, k_raters)`` (e.g., ``(50, 3)`` for 3 repeats
+            or ``(50, 3)`` across 3 perturbation scales).
+    """
+    x = np.asarray(matrix, dtype=np.float64)
+    if x.ndim != 2 or x.shape[0] < 2 or x.shape[1] < 2:
+        return float("nan")
+    n, k = x.shape
+    grand = float(np.mean(x))
+    row_mean = np.mean(x, axis=1, keepdims=True)
+    col_mean = np.mean(x, axis=0, keepdims=True)
+    msr = float(k * np.sum((row_mean - grand) ** 2) / (n - 1))
+    msc = float(n * np.sum((col_mean - grand) ** 2) / (k - 1))
+    sse = float(np.sum((x - row_mean - col_mean + grand) ** 2))
+    mse = sse / ((n - 1) * (k - 1))
+    denom = msr + (k - 1) * mse + (k / n) * (msc - mse)
+    if abs(denom) <= 1e-30:
+        return 1.0 if (msr <= 1e-30 and msc <= 1e-30 and mse <= 1e-30) else float("nan")
+    return float((msr - mse) / denom)
+
+
+def _rankdata_avg(v: np.ndarray) -> np.ndarray:
+    """Assign 1-based average ranks for ties (no scipy dependency required)."""
+    order = np.argsort(v, kind="mergesort")
+    ranks = np.empty(len(v), dtype=np.float64)
+    sv = v[order]
+    i = 0
+    while i < len(sv):
+        j = i + 1
+        while j < len(sv) and sv[j] == sv[i]:
+            j += 1
+        ranks[order[i:j]] = 0.5 * (i + j - 1) + 1.0
+        i = j
+    return ranks
+
+
+def compute_spearman_corr(x: np.ndarray, y: np.ndarray) -> float:
+    """Spearman rank correlation with average tie handling (arXiv:2610.31716 App. A.4)."""
+    xa = np.asarray(x, dtype=np.float64).reshape(-1)
+    ya = np.asarray(y, dtype=np.float64).reshape(-1)
+    mask = np.isfinite(xa) & np.isfinite(ya)
+    if int(mask.sum()) < 2:
+        return float("nan")
+    rx = _rankdata_avg(xa[mask])
+    ry = _rankdata_avg(ya[mask])
+    rx = rx - rx.mean()
+    ry = ry - ry.mean()
+    denom = float(np.linalg.norm(rx) * np.linalg.norm(ry))
+    if denom <= 1e-30:
+        return float("nan")
+    return float(np.dot(rx, ry) / denom)
+
+
 def episode_cluster_bootstrap_ci(
     values: np.ndarray,
     episode_ids: np.ndarray,
@@ -271,9 +520,11 @@ def split_episodes_train_test(
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Strictly episode-disjoint train/test boolean masks (prevents calibration leakage)."""
     uniq = np.unique(episode_ids)
+    if len(uniq) < 2:
+        raise ValueError(f"Need at least 2 unique episodes to split train/test, got {len(uniq)}")
     rng = np.random.default_rng(seed)
     perm = rng.permutation(uniq)
-    n_train = max(1, int(round(len(uniq) * train_frac)))
+    n_train = min(len(uniq) - 1, max(1, int(round(len(uniq) * train_frac))))
     train_eps = set(perm[:n_train].tolist())
     train_mask = np.array([ep in train_eps for ep in episode_ids], dtype=bool)
     return train_mask, ~train_mask
@@ -346,6 +597,8 @@ def summarize_jacobian_bank(
     ths = np.array([m["theta1_deg"] for m in metrics], dtype=np.float64)
     ke = np.array([m["kappa_env"] for m in metrics], dtype=np.float64)
     km = np.array([m["kappa_model"] for m in metrics], dtype=np.float64)
+    fe = np.array([m["floor_env"] for m in metrics], dtype=np.float64)
+    fm = np.array([m["floor_model"] for m in metrics], dtype=np.float64)
     gains = np.array([m["gain_ratio"] for m in metrics], dtype=np.float64)
 
     dg_m, dg_lo, dg_hi = episode_cluster_bootstrap_ci(dgs, episode_ids, n_boot=n_boot, seed=seed)
@@ -360,6 +613,8 @@ def summarize_jacobian_bank(
         "theta1_ci95_deg": [th_lo, th_hi],
         "kappa_env_median": float(np.median(ke)),
         "kappa_model_median": float(np.median(km)),
+        "kappa_env_floor_pct": float(np.mean(fe) * 100.0),
+        "kappa_model_floor_pct": float(np.mean(fm) * 100.0),
         "gain_ratio_median": g_m,
         "gain_ratio_ci95": [g_lo, g_hi],
     }
@@ -379,6 +634,10 @@ def summarize_jacobian_bank(
         out["cos_signed_ci95"] = [cs_lo, cs_hi]
         out["c1_signed_median"] = c1_m
         out["c1_signed_ci95"] = [c1_lo, c1_hi]
+        d_a = J_env_batch.shape[2]
+        out["c_k_signed_medians"] = [
+            float(np.nanmedian([m["c_k_signed"][k] for m in metrics])) for k in range(d_a)
+        ]
 
     if U_heldout is not None and r_actual is not None:
         w_mod = np.empty(n, dtype=np.float64)
@@ -447,6 +706,10 @@ class CounterfactualBank:
     @property
     def embed_dim(self) -> int:
         return int(self.context_embs.shape[-1])
+
+    @property
+    def n_heldout(self) -> int:
+        return int(self.v_heldout.shape[1])
 
     def h_vec(self, eps: float, a_min: float = -1.0, a_max: float = 1.0) -> np.ndarray:
         """Finite-difference step size in normalized action coordinates."""
@@ -531,14 +794,22 @@ def load_counterfactual_bank(path: Union[str, Path]) -> CounterfactualBank:
 
 __all__ = [
     "AffineTunedLens",
+    "CUBE_2610_TARGETS",
     "CounterfactualBank",
+    "REACHER_2610_TARGETS",
     "compute_calibration_references",
     "compute_gram_metrics",
+    "compute_icc_2way_single_abs",
     "compute_one_sided_wape",
+    "compute_physical_pose_scales",
+    "compute_spearman_corr",
     "compute_wape",
     "cross_scale_gram_change",
     "episode_cluster_bootstrap_ci",
     "load_counterfactual_bank",
+    "phys_pose_tangent",
+    "phys_pose_vel_vec",
+    "pixels_metric_vec",
     "split_episodes_train_test",
     "summarize_jacobian_bank",
 ]

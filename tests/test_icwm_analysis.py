@@ -1,4 +1,4 @@
-"""Unit tests for ICWM research analysis (icwm.action_geometry) and plotting (icwm.plots)."""
+"""Environment-agnostic unit tests for icwm.action_geometry and icwm.plots."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import torch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -16,11 +15,12 @@ from icwm.action_geometry import (
     AffineTunedLens,
     compute_calibration_references,
     compute_gram_metrics,
+    compute_icc_2way_single_abs,
     compute_one_sided_wape,
+    compute_spearman_corr,
     compute_wape,
     cross_scale_gram_change,
     episode_cluster_bootstrap_ci,
-    load_counterfactual_bank,
     split_episodes_train_test,
     summarize_jacobian_bank,
 )
@@ -31,9 +31,6 @@ from icwm.plots import (
     plot_predictor_depth_localization,
     plot_stage1_mechanistic_dashboard,
 )
-
-CKPT_DIR = REPO_ROOT / "lewm-reacher"
-BANK_PATH = REPO_ROOT / "artifacts" / "banks" / "reacher_anchors_v1.npz"
 
 
 class TestICWMActionGeometry(unittest.TestCase):
@@ -53,6 +50,19 @@ class TestICWMActionGeometry(unittest.TestCase):
         self.assertTrue(np.isfinite(m["D_G"]))
         self.assertIsNone(m["cos_signed"])
 
+    def test_zero_trace_raises_and_floor_rel(self) -> None:
+        rng = np.random.default_rng(0)
+        J_ok = rng.standard_normal((16, 2))
+        J_zero = np.zeros((16, 2))
+        with self.assertRaises(ValueError):
+            compute_gram_metrics(J_zero, J_ok)
+        with self.assertRaises(ValueError):
+            compute_gram_metrics(J_ok, J_zero)
+
+        J_rank1 = np.column_stack([np.ones(16), np.ones(16) * 1e-8])
+        m = compute_gram_metrics(J_rank1, J_ok, floor_rel=1e-6)
+        self.assertTrue(m["floor_env"])
+
     def test_wape_exact_on_linear_response(self) -> None:
         rng = np.random.default_rng(11)
         J = rng.standard_normal((32, 3))
@@ -61,6 +71,25 @@ class TestICWMActionGeometry(unittest.TestCase):
         r = np.linalg.norm((J @ U.T).T, axis=1)
         self.assertAlmostEqual(compute_wape(G, U, r), 0.0, places=12)
         self.assertAlmostEqual(compute_one_sided_wape(G, U, r, r), 0.0, places=12)
+
+    def test_icc_spearman_and_pixels_metric(self) -> None:
+        from icwm.action_geometry import pixels_metric_vec
+
+        m_exact = np.column_stack([np.linspace(0.1, 0.9, 20)] * 3)
+        self.assertAlmostEqual(compute_icc_2way_single_abs(m_exact), 1.0, places=12)
+
+        m_bias = np.column_stack([m_exact[:, 0], m_exact[:, 0] + 0.3, m_exact[:, 0] + 0.6])
+        self.assertLess(compute_icc_2way_single_abs(m_bias), 0.7)
+
+        x = np.array([1.0, 2.0, 2.0, 4.0, np.nan])
+        y = np.array([10.0, 20.0, 20.0, 40.0, 99.0])
+        self.assertAlmostEqual(compute_spearman_corr(x, y), 1.0, places=12)
+        self.assertAlmostEqual(compute_spearman_corr(x, -y), -1.0, places=12)
+
+        im = np.full((4, 4, 3), 255, dtype=np.uint8)
+        pv = pixels_metric_vec(im)
+        self.assertEqual(pv.shape, (48,))
+        self.assertAlmostEqual(float(np.linalg.norm(pv)), 1.0, places=12)
 
     def test_tuned_lens_recovers_linear_map_and_jacobian(self) -> None:
         rng = np.random.default_rng(99)
@@ -76,7 +105,7 @@ class TestICWMActionGeometry(unittest.TestCase):
             1e-5,
         )
 
-    def test_episode_split_and_bootstrap(self) -> None:
+    def test_episode_split_bootstrap_and_batch_summary(self) -> None:
         ep_ids = np.repeat(np.arange(40), 3)
         tr, te = split_episodes_train_test(ep_ids, train_frac=0.5, seed=42)
         self.assertTrue(set(ep_ids[tr]).isdisjoint(set(ep_ids[te])))
@@ -94,6 +123,13 @@ class TestICWMActionGeometry(unittest.TestCase):
         self.assertLessEqual(lo, med)
         self.assertLessEqual(med, hi)
 
+        U = rng.standard_normal((20, 8, 2))
+        r_act = np.linalg.norm(np.einsum("nia,nja->nji", Js_e, U), axis=2)
+        summary = summarize_jacobian_bank(Js_e, Js_m, np.arange(20), U_heldout=U, r_actual=r_act, n_boot=50)
+        self.assertEqual(summary["n_anchors"], 20)
+        self.assertLess(summary["wape_model_pct"], 30.0)
+        self.assertGreater(summary["cos_signed_median"], 0.8)
+
     def test_plots_importable(self) -> None:
         for fn in (
             plot_baseline_reproduction,
@@ -103,35 +139,6 @@ class TestICWMActionGeometry(unittest.TestCase):
             plot_stage1_mechanistic_dashboard,
         ):
             self.assertTrue(callable(fn))
-
-    def test_reacher_bank_and_lewm_parity(self) -> None:
-        if not (CKPT_DIR.exists() and BANK_PATH.exists()):
-            self.skipTest("Requires local lewm-reacher checkpoint and reacher_anchors_v1.npz bank.")
-        from world_model_lens.backends import LeWMAdapter
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        adapter = LeWMAdapter.from_checkpoint(CKPT_DIR, device=device, freeze=True)
-        bank = load_counterfactual_bank(BANK_PATH)
-        self.assertEqual(bank.n_anchors, 458)
-
-        s13 = summarize_jacobian_bank(bank.J_env_emb[0], bank.J_mod_emb[0], bank.episode_ids, n_boot=200)
-        s12 = summarize_jacobian_bank(bank.J_env_emb[2], bank.J_mod_emb[2], bank.episode_ids, n_boot=200)
-        self.assertTrue(0.40 <= s13["D_G_median"] <= 0.47)
-        self.assertTrue(0.12 <= s12["D_G_median"] <= 0.16)
-
-        eps = float(bank.eps_grid[0])
-        for idx in range(3):
-            a_seqs, h_v = bank.perturbed_sequences_for_scale(idx, eps)
-            z_ctx = torch.from_numpy(bank.context_embs[idx]).to(device=device, dtype=torch.float32)
-            with torch.inference_mode():
-                pred = adapter.forward(
-                    z_ctx.unsqueeze(0).expand(a_seqs.shape[0], -1, -1),
-                    torch.from_numpy(a_seqs).to(device=device, dtype=torch.float32),
-                )[:, -1, :].double().cpu().numpy()
-            J_rec = np.column_stack(
-                [(pred[2 * d] - pred[2 * d + 1]) / (2.0 * h_v[d]) for d in range(bank.action_dim)]
-            )
-            self.assertLess(compute_gram_metrics(bank.J_mod_emb[0, idx], J_rec)["D_G"], 1e-4)
 
 
 if __name__ == "__main__":
