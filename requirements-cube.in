@@ -1,0 +1,19 @@
+# Shared project dependencies
+-r requirements.txt
+
+# PyTorch versions tested with the Cube reproduction environment
+# CUDA backend selected at compilation time
+torch==2.14.1
+torchvision==0.29.1
+
+# Pin the world model API used by the Cube evaluation pipeline
+stable-worldmodel==0.1.1
+
+# Cube dataset preparation (scripts/prepare_dataset_cube.py)
+datasets>=2.20.0
+pyarrow
+
+# Required by stable_worldmodel.envs.utils, imported by CubeEnv
+pygame
+pymunk
+shapely
