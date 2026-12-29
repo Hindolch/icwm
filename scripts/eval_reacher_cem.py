@@ -330,6 +330,29 @@ def sample_eval_starts(
     return eval_episodes, eval_starts
 
 
+def resolve_eval_cases(
+    dataset: swm.data.Dataset,
+    num_eval: int,
+    goal_offset_steps: int,
+    eval_seed: int,
+    eval_json: Path | None = None,
+) -> tuple[list[int], list[int]]:
+    """Load locked `(eval_episodes, eval_starts)` from JSON or sample with `eval_seed`."""
+    if eval_json is not None:
+        data = json.loads(eval_json.read_text(encoding="utf-8"))
+        eps = [int(x) for x in data["eval_episodes"]]
+        starts = [int(x) for x in data["eval_starts"]]
+        assert len(eps) == len(starts), f"Mismatched eval_episodes/eval_starts in {eval_json}"
+        assert len(eps) >= num_eval, f"{eval_json} has only {len(eps)} cases < num_eval={num_eval}"
+        eps, starts = eps[:num_eval], starts[:num_eval]
+        print(f"[Eval] Loaded {len(eps)} locked eval cases from {eval_json}")
+        return eps, starts
+
+    return sample_eval_starts(
+        dataset, num_eval=num_eval, goal_offset_steps=goal_offset_steps, seed=eval_seed
+    )
+
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -341,7 +364,7 @@ def main() -> None:
         type=Path,
         default=REPO_ROOT / "artifacts" / "datasets" / "reacher_random_eval.h5",
     )
-    parser.add_argument("--num-eval", type=int, default=50)
+    parser.add_argument("--num-eval", type=int, default=None)
     parser.add_argument("--num-collect", type=int, default=60)
     parser.add_argument("--goal-offset", type=int, default=25)
     parser.add_argument("--eval-budget", type=int, default=50)
@@ -354,6 +377,8 @@ def main() -> None:
     parser.add_argument("--cem-var-scale", type=float, default=1.0)
     parser.add_argument("--cem-batch-size", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-seed", type=int, default=None, help="Seed for sampling eval cases (defaults to --seed)")
+    parser.add_argument("--eval-json", type=Path, default=None, help="Existing *_cem_eval.json to lock eval_episodes/eval_starts")
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument(
         "--out-json",
@@ -362,6 +387,14 @@ def main() -> None:
     )
     parser.add_argument("--save-video", action="store_true")
     args = parser.parse_args()
+
+    if args.num_eval is not None:
+        num_eval = args.num_eval
+    elif args.eval_json is not None:
+        num_eval = len(json.loads(args.eval_json.read_text(encoding="utf-8"))["eval_episodes"])
+    else:
+        num_eval = 50
+    eval_seed = args.eval_seed if args.eval_seed is not None else args.seed
 
     device = args.device
     if device == "auto":
@@ -380,9 +413,9 @@ def main() -> None:
     # 2. Load or collect local evaluation dataset
     dataset = ensure_eval_dataset(
         args.dataset_path,
-        num_episodes=max(args.num_collect, args.num_eval),
+        num_episodes=max(args.num_collect, num_eval),
         episode_steps=100,
-        seed=args.seed,
+        seed=eval_seed,
         img_size=224,
     )
 
@@ -409,14 +442,18 @@ def main() -> None:
     )
 
     # 5. Build native swm.World + CEMSolver + WorldModelPolicy (exact `reacher.yaml` + `cem.yaml`)
-    eval_episodes, eval_starts = sample_eval_starts(
-        dataset, num_eval=args.num_eval, goal_offset_steps=args.goal_offset, seed=args.seed
+    eval_episodes, eval_starts = resolve_eval_cases(
+        dataset,
+        num_eval=num_eval,
+        goal_offset_steps=args.goal_offset,
+        eval_seed=eval_seed,
+        eval_json=args.eval_json,
     )
-    print(f"\n[Eval] Running native CEM on {args.num_eval} Reacher episodes...")
+    print(f"\n[Eval] Running native CEM on {num_eval} Reacher episodes...")
 
     world = swm.World(
         env_name="swm/ReacherDMControl-v0",
-        num_envs=args.num_eval,
+        num_envs=num_eval,
         max_episode_steps=2 * args.eval_budget,
         image_shape=(224, 224),
         task="qpos_match",
@@ -469,8 +506,8 @@ def main() -> None:
     n_succ = int(ep_succ.sum())
     print(
         f"\n================ RESULTS ================\n"
-        f"Success rate: {success_rate:.2f}% ({n_succ}/{args.num_eval})\n"
-        f"Eval time:    {elapsed:.2f}s ({elapsed / args.num_eval:.2f}s/ep)\n"
+        f"Success rate: {success_rate:.2f}% ({n_succ}/{num_eval})\n"
+        f"Eval time:    {elapsed:.2f}s ({elapsed / num_eval:.2f}s/ep)\n"
         f"========================================="
     )
 
@@ -482,7 +519,9 @@ def main() -> None:
         "torch_version": torch.__version__,
         "device": device,
         "ckpt_dir": str(args.ckpt_dir),
-        "num_eval": args.num_eval,
+        "num_eval": num_eval,
+        "eval_seed": eval_seed,
+        "eval_json": str(args.eval_json) if args.eval_json is not None else None,
         "goal_offset": args.goal_offset,
         "eval_budget": args.eval_budget,
         "plan_config": {
