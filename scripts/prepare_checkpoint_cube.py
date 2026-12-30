@@ -6,11 +6,12 @@ Run with Python 3.10+ from the repository root:
 Verified files are reused offline. Move a corrupt file aside before retrying.
 """
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 
-from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from huggingface_hub import snapshot_download
