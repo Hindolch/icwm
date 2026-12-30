@@ -1,12 +1,13 @@
 """Reproduce frozen LeWM native CEM planning on OGBench Cube (swm/OGBCube-v0).
 
 Supports:
-  - Full mode (default): 50 eval episodes, 300 CEM samples x 30 steps.
+  - Full mode (default): 50 eval episodes (chunked), 300 CEM samples x 30 steps.
   - --quick: 10 eval episodes, 100 samples x 10 steps on the real dataset -> quick_cube_cem_eval.json.
   - --smoke: Uses/collects 4 tiny fallback episodes, 2 eval episodes, 20 samples x 3 steps
              -> smoke_cube_cem_eval.json.
   - Optional --stats-json pointing to `cube_action_stats.json` (from `prepare_dataset_cube.py`)
     to apply the exact full-dataset StandardScaler even when evaluating on a 100-episode `.h5`.
+  - Optional --eval-seed / --eval-json to lock evaluation cases independently of CEM --seed.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from eval_reacher_cem import (
     LosslessHDF5Writer,
     build_img_transform,
     load_lewm_checkpoint,
-    sample_eval_starts,
+    resolve_eval_cases,
 )
 
 CUBE_ACTION_DIM = 5
@@ -95,6 +96,7 @@ def ensure_cube_dataset(
     world.close()
     print(f"[Dataset] Fallback collection finished in {time.time() - t0:.1f}s")
     return CubeLosslessHDF5Dataset(dataset_path)
+
 
 def infer_cube_callables(world: swm.World, dataset: CubeLosslessHDF5Dataset) -> list[dict]:
     """Build `World.evaluate` state/target callables for `swm/OGBCube-v0`."""
@@ -219,6 +221,7 @@ def main() -> None:
     parser.add_argument("--dataset-path", type=Path, default=None)
     parser.add_argument("--stats-json", type=Path, default=None, help="Optional cube_action_stats.json for full-dataset scaler")
     parser.add_argument("--num-eval", type=int, default=None)
+    parser.add_argument("--chunk-size", type=int, default=20, help="Max simultaneous envs per CEM chunk")
     parser.add_argument("--num-collect", type=int, default=60)
     parser.add_argument("--goal-offset", type=int, default=25)
     parser.add_argument("--eval-budget", type=int, default=None)
@@ -230,8 +233,9 @@ def main() -> None:
     parser.add_argument("--cem-topk", type=int, default=None)
     parser.add_argument("--cem-var-scale", type=float, default=1.0)
     parser.add_argument("--cem-batch-size", type=int, default=1)
-    parser.add_argument("--chunk-size", type=int, default=20, help="Max simultaneous envs per CEM chunk")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-seed", type=int, default=None, help="Seed for sampling eval cases (defaults to --seed)")
+    parser.add_argument("--eval-json", type=Path, default=None, help="Existing *_cem_eval.json to lock eval_episodes/eval_starts")
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--out-json", type=Path, default=None)
     parser.add_argument("--save-video", action="store_true")
@@ -271,7 +275,12 @@ def main() -> None:
         if not default_eval.exists():
             default_eval = REPO_ROOT / "artifacts" / "datasets" / "cube_single_expert.h5"
         dataset_path = args.dataset_path or default_eval
-        num_eval = args.num_eval or 50
+        if args.num_eval is not None:
+            num_eval = args.num_eval
+        elif args.eval_json is not None:
+            num_eval = len(json.loads(args.eval_json.read_text(encoding="utf-8"))["eval_episodes"])
+        else:
+            num_eval = 50
         num_collect = max(args.num_collect, num_eval)
         ep_steps = 100
         eval_budget = args.eval_budget or 50
@@ -281,6 +290,7 @@ def main() -> None:
         num_checks = 5
         out_json = args.out_json or (REPO_ROOT / "artifacts" / "cube_cem_eval.json")
 
+    eval_seed = args.eval_seed if args.eval_seed is not None else args.seed
     device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else (
         "cpu" if args.device == "auto" else args.device
     )
@@ -293,7 +303,7 @@ def main() -> None:
         dataset_path,
         num_episodes=num_collect,
         episode_steps=ep_steps,
-        seed=args.seed,
+        seed=eval_seed,
         img_size=224,
         force_fallback=(args.smoke and not dataset_path.exists()),
     )
@@ -335,10 +345,13 @@ def main() -> None:
         enforce_better_than_copy=(not args.smoke),
     )
 
-    eval_episodes, eval_starts = sample_eval_starts(
-        dataset, num_eval=num_eval, goal_offset_steps=args.goal_offset, seed=args.seed
+    eval_episodes, eval_starts = resolve_eval_cases(
+        dataset,
+        num_eval=num_eval,
+        goal_offset_steps=args.goal_offset,
+        eval_seed=eval_seed,
+        eval_json=args.eval_json,
     )
-
     chunk_size = max(1, min(args.chunk_size, num_eval))
     n_chunks = (num_eval + chunk_size - 1) // chunk_size
     print(
@@ -364,7 +377,6 @@ def main() -> None:
             env_type="single",
         )
 
-        # Hide translucent target markers visually in every chunk's envs
         for e in world.envs.envs:
             eu = e.unwrapped
             if hasattr(eu, "_visualize_info"):
@@ -399,12 +411,12 @@ def main() -> None:
 
         if callables is None:
             callables = infer_cube_callables(world, dataset)
-
         video_dir = (
             out_json.parent / f"{mode_name}_cube_cem_videos" / f"chunk_{c_idx}"
             if args.save_video
             else None
         )
+
         tc0 = time.time()
         metrics = world.evaluate(
             dataset=dataset,
@@ -448,6 +460,8 @@ def main() -> None:
         "stats_json": str(stats_path) if stats_path is not None else None,
         "num_eval": num_eval,
         "chunk_size": chunk_size,
+        "eval_seed": eval_seed,
+        "eval_json": str(args.eval_json) if args.eval_json is not None else None,
         "goal_offset": args.goal_offset,
         "eval_budget": eval_budget,
         "cem_config": {

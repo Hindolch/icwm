@@ -29,7 +29,7 @@ from eval_reacher_cem import (
     LosslessHDF5Writer,
     build_img_transform,
     load_lewm_checkpoint,
-    sample_eval_starts,
+    resolve_eval_cases,
 )
 
 TWOROOMS_ACTION_DIM = 2
@@ -271,6 +271,8 @@ def main() -> None:
     parser.add_argument("--cem-var-scale", type=float, default=1.0)
     parser.add_argument("--cem-batch-size", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-seed", type=int, default=None, help="Seed for sampling eval cases (defaults to --seed)")
+    parser.add_argument("--eval-json", type=Path, default=None, help="Existing *_cem_eval.json to lock eval_episodes/eval_starts")
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--out-json", type=Path, default=None)
     parser.add_argument("--save-video", action="store_true")
@@ -304,7 +306,12 @@ def main() -> None:
         out_json = args.out_json or (REPO_ROOT / "artifacts" / "quick_tworooms_cem_eval.json")
     else:
         dataset_path = args.dataset_path or (REPO_ROOT / "artifacts" / "datasets" / "tworooms_expert_eval100.h5")
-        num_eval = args.num_eval or 50
+        if args.num_eval is not None:
+            num_eval = args.num_eval
+        elif args.eval_json is not None:
+            num_eval = len(json.loads(args.eval_json.read_text(encoding="utf-8"))["eval_episodes"])
+        else:
+            num_eval = 50
         num_collect = max(args.num_collect, num_eval)
         ep_steps = 100
         eval_budget = args.eval_budget or 50
@@ -314,6 +321,7 @@ def main() -> None:
         num_checks = 5
         out_json = args.out_json or (REPO_ROOT / "artifacts" / "tworooms_cem_eval.json")
 
+    eval_seed = args.eval_seed if args.eval_seed is not None else args.seed
     device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else (
         "cpu" if args.device == "auto" else args.device
     )
@@ -326,7 +334,7 @@ def main() -> None:
         dataset_path,
         num_episodes=num_collect,
         episode_steps=ep_steps,
-        seed=args.seed,
+        seed=eval_seed,
         img_size=224,
         force_fallback=(args.smoke and not dataset_path.exists()),
     )
@@ -369,8 +377,12 @@ def main() -> None:
     if not args.smoke and visual_parity["render_target_false_emb_mse"] >= visual_parity["render_target_true_emb_mse"]:
         print("[WARN] render_target=True had lower emb MSE than False! Double-check rendering flags.")
 
-    eval_episodes, eval_starts = sample_eval_starts(
-        dataset, num_eval=num_eval, goal_offset_steps=args.goal_offset, seed=args.seed
+    eval_episodes, eval_starts = resolve_eval_cases(
+        dataset,
+        num_eval=num_eval,
+        goal_offset_steps=args.goal_offset,
+        eval_seed=eval_seed,
+        eval_json=args.eval_json,
     )
     chunk_size = max(1, min(args.chunk_size, num_eval))
     n_chunks = (num_eval + chunk_size - 1) // chunk_size
@@ -468,6 +480,8 @@ def main() -> None:
         "stats_json": str(stats_path) if stats_path is not None else None,
         "num_eval": num_eval,
         "chunk_size": chunk_size,
+        "eval_seed": eval_seed,
+        "eval_json": str(args.eval_json) if args.eval_json is not None else None,
         "goal_offset": args.goal_offset,
         "eval_budget": eval_budget,
         "cem_config": {
