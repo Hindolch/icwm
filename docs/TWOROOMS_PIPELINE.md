@@ -93,7 +93,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 ## 3. Reusable End-to-End Checklist (Two-Rooms Pipeline)
 
 ### Phase A — Environment, Assessment & Checkpoint
-- [ ] Python 3.10 venv with CUDA PyTorch, `stable-worldmodel`, and `WorldModelLens` installed editable (`--no-deps -e ./WorldModelLens`).
+- [ ] Python 3.10 venv with CUDA PyTorch, `stable-worldmodel`, and the [pinned WorldModelLens dependency](../requirements.txt).
 - [ ] On Linux/Colab, set `export SDL_VIDEODRIVER=dummy`.
 - [ ] Run `python scripts/assess_tworooms.py --download-ckpt` to download `./lewm-tworooms` (`18,034,478` params) and confirm schema, geometry, `render_target=0`, and `EPS_GRID`.
 

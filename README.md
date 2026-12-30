@@ -2,14 +2,14 @@
 
 > **Repository:** [`https://github.com/Hindolch/icwm`](https://github.com/Hindolch/icwm)  
 > **Anchor Paper:** Vasilev & Nayak (`arXiv:2610.31716`, *Does LeWorldModel Preserve Local Action Geometry?*, stored in [`papers/LocalActionGeometry_2610.31716.pdf`](papers/LocalActionGeometry_2610.31716.pdf))  
-> **Model & Interpretability Stack:** Frozen [`lucas-maes/le-wm`](https://github.com/lucas-maes/le-wm) checkpoints + [`Bhavith-Chandra/WorldModelLens`](https://github.com/Bhavith-Chandra/WorldModelLens) (`lewm-added` PR branch → `master`)  
+> **Model & Interpretability Stack:** Frozen [LeWM](https://github.com/lucas-maes/le-wm) checkpoints and [WorldModelLens](https://github.com/Bhavith-Chandra/WorldModelLens), pinned in `requirements.txt`.
 > **Full Research Plan, Equations & 4-Person Team Split:** [`RESEARCH.md`](docs/RESEARCH.md)
 
 ---
 
 ## 1. Executive Summary — What Is Done & What We Have Found So Far
 
-We have completed **Stage 0** (environment parity, frozen LeWM native CEM planning, exact `arXiv:2610.31716` reproduction on Reacher) and **Stage 1 / Gate 1** (all 4 mechanistic extensions + publication figures on Reacher, `N = 458` anchors, zero replay drift). We also built and opened a clean, general-purpose **`LeWMAdapter` PR** on `Bhavith-Chandra/WorldModelLens` (branch `lewm-added`).
+We have completed **Stage 0** (environment parity, frozen LeWM native CEM planning, exact `arXiv:2610.31716` reproduction on Reacher) and **Stage 1 / Gate 1** (all 4 mechanistic extensions + publication figures on Reacher, `N = 458` anchors, zero replay drift). Our LeWMAdapter contribution has been merged upstream in [WorldModelLens PR #88](https://github.com/Bhavith-Chandra/WorldModelLens/pull/88).
 
 ![Stage 1 Executive Dashboard](our_Research_viz_res/00_reacher_stage1_executive_dashboard.png)
 
@@ -62,9 +62,9 @@ We have completed **Stage 0** (environment parity, frozen LeWM native CEM planni
 
 ## 2. What Experiments Are Left (Actionable Next Steps)
 
-### Priority 1 — Review & Merge `WorldModelLens` PR (`lewm-added` → `master`)
-- **Repo:** `https://github.com/Bhavith-Chandra/WorldModelLens` (branch `lewm-added`, lean 7-file PR: `LeWMAdapter` + mock CI tests, zero research bloat).
-- Once reviewed & merged, all teammates install directly from `WorldModelLens@master`.
+### Priority 1 — WorldModelLens integration ✅
+The `LeWMAdapter` contribution has been merged upstream. All teammates
+install the same pinned revision through the shared project requirements.
 
 ### Priority 2 — Closed-Loop CEM Causal Verification on Reacher (`scripts/intervene_reacher_cem.py`)
 - **Goal:** Close Section 4 of `2610.31716` by proving the localized `L3–L4` AdaLN circuit causally drives **closed-loop planning**, not just offline Jacobians.
@@ -126,7 +126,8 @@ ICWM/
 └── papers/                            # Anchor paper (LocalActionGeometry_2610.31716.pdf) & references
 ```
 
-> **Note:** `WorldModelLens/`, `le-wm/`, `.venv/`, and checkpoints (`lewm-reacher/`, `lewm-cube/`) are intentionally **gitignored**—each teammate clones/downloads them cleanly via the setup steps below.
+> **Note:** Virtual environments, model checkpoints and optional external source checkouts are intentionally excluded from version control.
+> WorldModelLens is installed automatically through the project requirements.
 
 ---
 
@@ -145,27 +146,35 @@ uv venv --python 3.10 .venv
 #   Linux / macOS:      source .venv/bin/activate
 ```
 
-### Step 2 — Install PyTorch (CUDA) + pinned requirements
+### Step 2 — Install dependencies
+
+Git and uv are required for installation. WorldModelLens is installed directly from GitHub at the commit pinned in `requirements.txt`.
+
+For the general project environment:
+
 ```bash
-# Install base requirements
 uv pip install -r requirements.txt
-
-# If PyTorch defaulted to CPU-only, install CUDA build (example for CUDA 12.6):
-# uv pip install --reinstall-package torch --reinstall-package torchvision torch torchvision --index-url https://download.pytorch.org/whl/cu126
-
-# CRITICAL: Pin exact MuJoCo & dm-control versions (required for exact rendering parity!)
-uv pip install mujoco==3.11.0 dm-control==1.0.44
+uv pip check
 ```
 
-### Step 3 — Clone & install `WorldModelLens`
-*(Use `-b lewm-added` until the PR is merged into `master`; afterward omit `-b lewm-added`.)*
+For the reproducible Cube environment (Linux, Python 3.10, CUDA 13.0), use the dedicated lockfile instead:
+
 ```bash
-git clone -b lewm-added https://github.com/Bhavith-Chandra/WorldModelLens.git
-uv pip install --no-deps -e ./WorldModelLens
-
-# Verify WorldModelLens LeWM tests (runs fast on CPU with synthetic mock, zero checkpoints needed)
-python -m unittest WorldModelLens/tests/test_lewm_adapter.py -v
+uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
+uv pip check
 ```
+
+See the [Cube pipeline guide](docs/CUBE_PIPELINE.md) for detailed environment setup and checkpoint preparation.
+
+### Step 3 — Verify WorldModelLens
+
+Verify that the LeWM adapter is available:
+
+```bash
+python -c "from world_model_lens.backends import LeWMAdapter; print(LeWMAdapter)"
+```
+
+A separate WorldModelLens checkout is only required for running its upstream test suite or contributing to its development.
 
 ### Step 4 — Download frozen LeWM Reacher checkpoint
 Download [`quentinll/lewm-reacher`](https://huggingface.co/quentinll/lewm-reacher) (`config.json` + `weights.pt`, ~72 MB) into `./lewm-reacher/`:

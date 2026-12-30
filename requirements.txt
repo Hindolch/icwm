@@ -7,6 +7,7 @@ huggingface-hub
 # World model / LeWM stack
 stable-worldmodel
 stable-pretraining
+world-model-lens @ git+https://github.com/Bhavith-Chandra/WorldModelLens.git@a7ce31f25e0e87e2914c2326d99c536c04fb1482
 hydra-core
 omegaconf
 einops

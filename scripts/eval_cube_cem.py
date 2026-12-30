@@ -35,6 +35,7 @@ from eval_reacher_cem import (
     load_lewm_checkpoint,
     resolve_eval_cases,
 )
+from world_model_lens.backends import LeWMAdapter
 
 CUBE_ACTION_DIM = 5
 CUBE_BLOCK_LEN = 5
@@ -299,6 +300,9 @@ def main() -> None:
     model = load_lewm_checkpoint(args.ckpt_dir, device=device)
     print(f"[Model] Loaded {args.ckpt_dir} strictly ({sum(p.numel() for p in model.parameters()):,} params)")
 
+    adapter = LeWMAdapter(model=model)
+    print(f"[Model] Wrapped model in LeWMAdapter ({adapter.num_predictor_layers} predictor layers)")
+
     dataset = ensure_cube_dataset(
         dataset_path,
         num_episodes=num_collect,
@@ -401,6 +405,12 @@ def main() -> None:
             device=device,
             seed=args.seed + c_idx,
         )
+
+        if adapter.model is not solver.model:
+            raise RuntimeError(
+                "LeWMAdapter and CEMSolver do not reference the same model instance."
+            )
+
         policy = swm.policy.WorldModelPolicy(
             solver=solver,
             config=plan_config,

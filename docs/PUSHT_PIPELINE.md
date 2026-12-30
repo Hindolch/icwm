@@ -94,7 +94,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 ## 3. Reusable End-to-End Checklist (Push-T Pipeline)
 
 ### Phase A — Environment & Checkpoint
-- [ ] Python 3.10 venv with CUDA PyTorch, `pymunk` (`7.4.0` verified), `stable-worldmodel`, and `WorldModelLens` installed editable (`--no-deps -e ./WorldModelLens`).
+- [ ] Python 3.10 venv with CUDA PyTorch, `pymunk` (`7.4.0` verified), `stable-worldmodel`, and the [pinned WorldModelLens dependency](../requirements.txt).
 - [ ] On Linux/Colab, set `export SDL_VIDEODRIVER=dummy` before running any Push-T script.
 - [ ] Frozen checkpoint downloaded to `./lewm-pusht` (`quentinll/lewm-pusht`: `config.json` + `weights.pt`, `18,034,478` params).
 - [ ] Confirm no leftover `#@title` / `%%writefile` magics in `scripts/*pusht*.py` or `tests/test_pusht_analysis.py`.

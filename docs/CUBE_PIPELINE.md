@@ -84,7 +84,8 @@ Reference guide for reproducing `arXiv:2610.31716` (Tables 1–6 & Appendices A/
 
 ### Phase A — Environment & Checkpoint
 - [ ] Python 3.10 venv with CUDA PyTorch, `mujoco==3.11.0`, `dm-control==1.0.44`, `ogbench==1.2.1`.
-- [ ] `WorldModelLens` installed editable (`--no-deps -e ./WorldModelLens`); `test_lewm_adapter.py` passing.
+- [ ] Verify the installed WorldModelLens revision.
+- [ ] Optionally run the upstream adapter validation suite.
 - [ ] On Linux/Colab, verify `MUJOCO_GL=egl` initializes cleanly. On Windows, leave `MUJOCO_GL` unset.
 - [ ] Frozen checkpoint downloaded to `./lewm-cube` (`config.json` + `weights.pt`, `18,034,628` params).
 - [ ] Confirm `scripts/render_stage2_cube_plots.py` has no leftover notebook magic lines (`%%writefile`).
@@ -105,6 +106,32 @@ source .venv/bin/activate
 uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
 uv pip check
 ```
+
+#### Verify the WorldModelLens installation
+
+WorldModelLens is installed directly from GitHub at the revision pinned
+in `requirements.txt`. Verify the installed revision and adapter source:
+
+```bash
+python -I - <<'PY'
+import inspect
+import json
+from importlib.metadata import distribution
+
+from world_model_lens.backends import LeWMAdapter
+
+dist = distribution("world-model-lens")
+metadata = json.loads(dist.read_text("direct_url.json"))
+
+print("WorldModelLens:", dist.version)
+print("Adapter source:", inspect.getfile(LeWMAdapter))
+print("Git commit:", metadata["vcs_info"]["commit_id"])
+PY
+```
+
+The Git commit must match the revision specified in `requirements.txt`. The adapter source should resolve inside the active virtual environment's `site-packages` directory.
+
+#### Configure rendering and prepare the Cube checkpoint
 
 For headless MuJoCo rendering on Linux:
 
@@ -127,6 +154,42 @@ Run the checkpoint preparation tests without network access:
 ```bash
 HF_HUB_OFFLINE=1 python -m unittest discover -s tests -p test_prepare_checkpoint_cube.py -v
 ```
+
+#### Optional WorldModelLens adapter validation
+
+The upstream test suite requires a checkout of WorldModelLens at the
+same revision as the installed dependency. An editable installation
+is unnecessary.
+
+For a fresh checkout, run the following from the ICWM repository root.
+
+```bash
+revision=$(sed -n 's/^world-model-lens @ .*@//p' requirements.txt)
+
+git clone https://github.com/Bhavith-Chandra/WorldModelLens.git
+git -C WorldModelLens switch --detach "$revision"
+```
+
+After preparing the frozen Cube checkpoint and reviewing its
+`config.json`, including nested Hydra targets, run:
+
+```bash
+MUJOCO_GL=egl \
+PYOPENGL_PLATFORM=egl \
+HF_HUB_OFFLINE=1 \
+LEWM_CKPT_DIR="$PWD/lewm-cube" \
+python -I WorldModelLens/tests/test_lewm_adapter.py -v
+```
+
+The pinned revision should pass all 11 tests without skips:
+
+- 10 synthetic adapter unit tests.
+- 1 real checkpoint integration test covering hooks and patching parity.
+
+These checks validate adapter behaviour against the native LeWM model.
+Closed-loop planning performance requires separate evaluation.
+
+#### Regenerating the lockfile
 
 The lockfile extends the shared project dependencies through
 `requirements-cube.in`. To regenerate it after dependency changes:
