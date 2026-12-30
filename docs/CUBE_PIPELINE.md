@@ -89,6 +89,54 @@ Reference guide for reproducing `arXiv:2610.31716` (Tables 1–6 & Appendices A/
 - [ ] Frozen checkpoint downloaded to `./lewm-cube` (`config.json` + `weights.pt`, `18,034,628` params).
 - [ ] Confirm `scripts/render_stage2_cube_plots.py` has no leftover notebook magic lines (`%%writefile`).
 
+#### Reproducible Cube setup (Linux, CUDA 13.0)
+
+An optional dependency lockfile is provided for the Cube reproduction
+environment, tested with Python 3.10, PyTorch 2.14.1+cu130 and an
+NVIDIA RTX 4090.
+
+From the repository root, create a fresh virtual environment and install
+the locked dependencies:
+
+```bash
+uv venv --python 3.10 .venv
+source .venv/bin/activate
+
+uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
+uv pip check
+```
+
+For headless MuJoCo rendering on Linux:
+
+```bash
+export MUJOCO_GL=egl
+export PYOPENGL_PLATFORM=egl
+```
+
+Download and verify the frozen Cube checkpoint:
+
+```bash
+python scripts/prepare_checkpoint_cube.py
+```
+
+The script downloads `config.json` and `weights.pt` from a pinned revision of `quentinll/lewm-cube`, validates the model configuration and verifies the weights against the published SHA-256 checksum.
+Verified files are reused on subsequent runs, including offline.
+
+Run the checkpoint preparation tests without network access:
+
+```bash
+HF_HUB_OFFLINE=1 python -m unittest discover -s tests -p test_prepare_checkpoint_cube.py -v
+```
+
+The lockfile extends the shared project dependencies through
+`requirements-cube.in`. To regenerate it after dependency changes:
+
+```bash
+uv pip compile requirements-cube.in --torch-backend=cu130 --output-file requirements-cube-cu130.txt
+```
+
+For other CUDA versions or platforms, adapt the PyTorch backend and resolve the dependencies for the target environment.
+
 ### Phase B — Dataset Preparation & Sanity Check
 - [ ] Run `python scripts/prepare_dataset_cube.py --eval-episodes 100`.
 - [ ] Confirm `n_eps=10000`, `total_steps=2,010,000`, terminal actions masked to `NaN` (`frac_nan=1.000`).
