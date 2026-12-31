@@ -28,6 +28,7 @@ from sklearn import preprocessing
 from torchvision import tv_tensors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from eval_reacher_cem import (
     LosslessHDF5Dataset,
     LosslessHDF5Writer,
@@ -35,6 +36,7 @@ from eval_reacher_cem import (
     load_lewm_checkpoint,
     resolve_eval_cases,
 )
+from icwm.wml_support import worldmodellens_git_sha
 from world_model_lens.backends import LeWMAdapter
 
 CUBE_ACTION_DIM = 5
