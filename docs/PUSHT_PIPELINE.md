@@ -94,7 +94,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 ## 3. Reusable End-to-End Checklist (Push-T Pipeline)
 
 ### Phase A — Environment & Checkpoint
-- [ ] Python 3.10 venv with CUDA PyTorch, `pymunk` (`7.4.0` verified), `stable-worldmodel`, and `WorldModelLens` installed editable (`--no-deps -e ./WorldModelLens`).
+- [ ] Python 3.10 venv with CUDA PyTorch, `pymunk` (`7.4.0` verified), `stable-worldmodel`, and the [pinned WorldModelLens dependency](../requirements.txt).
 - [ ] On Linux/Colab, set `export SDL_VIDEODRIVER=dummy` before running any Push-T script.
 - [ ] Frozen checkpoint downloaded to `./lewm-pusht` (`quentinll/lewm-pusht`: `config.json` + `weights.pt`, `18,034,478` params).
 - [ ] Confirm no leftover `#@title` / `%%writefile` magics in `scripts/*pusht*.py` or `tests/test_pusht_analysis.py`.
@@ -106,17 +106,21 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 ### Phase C — Code-Path Quick Check (Before Full `N=500`)
 - [ ] Run `python tests/test_pusht_analysis.py -v` (unit tests pass).
-- [ ] Run `--quick` suite: `eval_pusht_cem.py`, `reproduce_pusht.py`, `stage2_localize_encoder_pusht.py`, `stage2_localize_predictor_pusht.py`, `stage2_adaln_patching_pusht.py`, and `render_stage2_pusht_plots.py`.
+- [ ] Run `--quick` suite: `eval_pusht_cem.py`, `reproduce_pusht.py`, `stage2_localize_encoder_pusht.py`, `stage2_localize_predictor_pusht.py`, `stage2_adaln_patching_pusht.py`, and `render_stage2_pusht_plots.py`. The Stage 2 analysis scripts also require `--trust-config` in quick mode.
 - [ ] Verify `with_target=True` wins visual parity by orders of magnitude (`0.00206` vs `0.38394`), rollout MSEs pass, replay diffs are `0`, and `quick_10_`–`quick_15_` render `3×10⁻³` / `3×10⁻²` labels cleanly.
 
 ### Phase D — Full `N=500` Stage 2 Suite
 - [ ] `python scripts/eval_pusht_cem.py --num-eval 50 --chunk-size 20 --out-json artifacts/pusht_cem_eval.json` (~2.5 min) → verify `~82%` success (`41/50`).
 - [ ] `python scripts/reproduce_pusht.py` (~13 min) → verify replay `0`, `repeat_ICC > 0.99`, zero-trace skip count small (`2/502`), and balanced Free-Space/Contact regimes.
-- [ ] `python scripts/stage2_localize_encoder_pusht.py` (~3.5 min) → verify `0/500` `enc.proj` outliers and regime-split blur drop.
-- [ ] `python scripts/stage2_localize_predictor_pusht.py` (~1s forward) → verify `max_out_proj_DG_diff < 1e-3`, `RS R²` high (`0.857–0.998`), and zero sign flips.
-- [ ] `python scripts/stage2_adaln_patching_pusht.py` (~13.5 min) → verify `max_full_model_DG_diff < 1e-3`, additive sum `~1.0`, and interior steering optima (`L5: η=3.5`, `all: η=1.8`).
+- [ ] `python scripts/stage2_localize_encoder_pusht.py --trust-config` (~3.5 min) → verify `0/500` `enc.proj` outliers and regime-split blur drop.
+- [ ] `python scripts/stage2_localize_predictor_pusht.py --trust-config` (~1s forward) → verify `max_out_proj_DG_diff < 1e-3`, `RS R²` high (`0.857–0.998`), and zero sign flips.
+- [ ] `python scripts/stage2_adaln_patching_pusht.py --trust-config` (~13.5 min) → verify `max_full_model_DG_diff < 1e-3`, additive sum `~1.0`, and interior steering optima (`L5: η=3.5`, `all: η=1.8`).
 - [ ] `python scripts/render_stage2_pusht_plots.py` → inspect all 6 PNGs (`10_`–`15_`) for axis scaling, mathtext formatting, and legend placement (especially Fig. `15` Panel B).
-- [ ] `python tests/test_pusht_analysis.py -v` → confirm `OK`.
+- [ ] Run the test suite. Checkpoint-dependent tests require explicit authorisation of the reviewed checkpoint directory.
+  ```bash
+  ICWM_TRUSTED_LEWM_DIR="$PWD/lewm-pusht" python tests/test_pusht_analysis.py -v
+  ```
+  Confirm that `test_pusht_bank_and_invariants` passes without being skipped. This requires the trusted checkpoint and the full counterfactual bank.
 
 ### Phase E — Provenance & Archiving
 - [ ] Confirm `ckpt_sha256`, `worldmodellens_git_sha`, `pymunk_version`, `torch_version`, `eps_grid`, and `excluded_zero_trace` are recorded in JSON reports.

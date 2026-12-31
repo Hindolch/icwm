@@ -57,6 +57,10 @@ from icwm.action_geometry import (
     episode_cluster_bootstrap_ci,
     load_counterfactual_bank,
 )
+from icwm.wml_support import (
+    add_checkpoint_trust_argument,
+    worldmodellens_git_sha,
+)
 from world_model_lens.backends import LeWMAdapter
 
 BLOCK_LEN = 5
@@ -200,6 +204,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=0, help="0 = all anchors")
     parser.add_argument("--n-boot", type=int, default=None)
     parser.add_argument("--device", type=str, default="auto")
+    add_checkpoint_trust_argument(parser)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--quick", action="store_true")
@@ -245,7 +250,7 @@ def main() -> None:
     per_eps_imgs = 2 * d_a
     total_pert_imgs = n_eps * per_eps_imgs
 
-    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True)
+    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True, trust_config=args.trust_config)
     img_tf = build_img_transform(224)
 
     enc_hooks = adapter.encoder_hook_names
@@ -469,7 +474,7 @@ def main() -> None:
         "provenance": {
             "mode": mode_name,
             "script": "scripts/stage2_localize_encoder_cube.py",
-            "worldmodellens_git_sha": git_sha(REPO_ROOT / "WorldModelLens"),
+            "worldmodellens_git_sha": worldmodellens_git_sha(),
             "ckpt_dir": str(args.ckpt_dir),
             "ckpt_weights_sha256": file_sha256(args.ckpt_dir / "weights.pt"),
             "bank_path": str(bank_path),

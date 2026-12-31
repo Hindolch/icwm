@@ -42,6 +42,10 @@ from icwm.action_geometry import (
     episode_cluster_bootstrap_ci,
     load_counterfactual_bank,
 )
+from icwm.wml_support import (
+    add_checkpoint_trust_argument,
+    worldmodellens_git_sha,
+)
 from world_model_lens.backends import LeWMAdapter
 
 BLOCK_LEN = 5
@@ -209,6 +213,7 @@ def main() -> None:
     )
     parser.add_argument("--limit", type=int, default=0, help="0 = all anchors")
     parser.add_argument("--device", type=str, default="auto")
+    add_checkpoint_trust_argument(parser)
     args = parser.parse_args()
 
     device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else (
@@ -220,7 +225,7 @@ def main() -> None:
     eps_grid = bank.eps_grid
     n_eps = len(eps_grid)
 
-    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True)
+    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True, trust_config=args.trust_config)
     img_tf = build_img_transform(224)
 
     # All 15 encoder hooks: enc.patch_embed, enc.blocks.0..11, enc.norm, enc.proj
@@ -397,7 +402,7 @@ def main() -> None:
     report = {
         "provenance": {
             "script": "scripts/stage1_localize_encoder.py",
-            "worldmodellens_git_sha": git_sha(REPO_ROOT / "WorldModelLens"),
+            "worldmodellens_git_sha": worldmodellens_git_sha(),
             "ckpt_dir": str(args.ckpt_dir),
             "ckpt_weights_sha256": file_sha256(args.ckpt_dir / "weights.pt"),
             "bank_path": str(args.bank),

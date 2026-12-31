@@ -45,6 +45,10 @@ from icwm.action_geometry import (
     load_counterfactual_bank,
     split_episodes_train_test,
 )
+from icwm.wml_support import (
+    add_checkpoint_trust_argument,
+    worldmodellens_git_sha,
+)
 from world_model_lens.backends import LeWMAdapter
 
 A_MIN, A_MAX = -1.0, 1.0
@@ -208,6 +212,7 @@ def main() -> None:
     parser.add_argument("--residual-lens-steps", type=int, default=None)
     parser.add_argument("--skip-residual-lens", action="store_true")
     parser.add_argument("--device", type=str, default="auto")
+    add_checkpoint_trust_argument(parser)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--quick", action="store_true")
@@ -266,7 +271,7 @@ def main() -> None:
     r_plus = bank.r_emb_plus[:, :n_anchors]
     r_minus = bank.r_emb_minus[:, :n_anchors]
 
-    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True)
+    adapter = LeWMAdapter.from_checkpoint(args.ckpt_dir, device=device, freeze=True, trust_config=args.trust_config)
     raw_stages = (
         ["act.embed"]
         + [f"pred.blocks.{i}.resid_post" for i in range(adapter.num_predictor_layers)]
@@ -528,7 +533,7 @@ def main() -> None:
         "provenance": {
             "mode": mode_name,
             "script": "scripts/stage2_localize_predictor_pusht.py",
-            "worldmodellens_git_sha": get_git_sha(REPO_ROOT / "WorldModelLens"),
+            "worldmodellens_git_sha": worldmodellens_git_sha(),
             "ckpt_dir": str(args.ckpt_dir),
             "ckpt_weights_sha256": sha256_file(args.ckpt_dir / "weights.pt"),
             "bank_path": str(bank_path),

@@ -84,7 +84,8 @@ Reference guide for reproducing `arXiv:2610.31716` (Tables 1–6 & Appendices A/
 
 ### Phase A — Environment & Checkpoint
 - [ ] Python 3.10 venv with CUDA PyTorch, `mujoco==3.11.0`, `dm-control==1.0.44`, `ogbench==1.2.1`.
-- [ ] `WorldModelLens` installed editable (`--no-deps -e ./WorldModelLens`); `test_lewm_adapter.py` passing.
+- [ ] Verify the installed WorldModelLens revision.
+- [ ] Optionally run the upstream adapter validation suite.
 - [ ] On Linux/Colab, verify `MUJOCO_GL=egl` initializes cleanly. On Windows, leave `MUJOCO_GL` unset.
 - [ ] Frozen checkpoint downloaded to `./lewm-cube` (`config.json` + `weights.pt`, `18,034,628` params).
 - [ ] Confirm `scripts/render_stage2_cube_plots.py` has no leftover notebook magic lines (`%%writefile`).
@@ -105,6 +106,32 @@ source .venv/bin/activate
 uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
 uv pip check
 ```
+
+#### Verify the WorldModelLens installation
+
+WorldModelLens is installed directly from GitHub at the revision pinned
+in `requirements.txt`. Verify the installed revision and adapter source:
+
+```bash
+python -I - <<'PY'
+import inspect
+import json
+from importlib.metadata import distribution
+
+from world_model_lens.backends import LeWMAdapter
+
+dist = distribution("world-model-lens")
+metadata = json.loads(dist.read_text("direct_url.json"))
+
+print("WorldModelLens:", dist.version)
+print("Adapter source:", inspect.getfile(LeWMAdapter))
+print("Git commit:", metadata["vcs_info"]["commit_id"])
+PY
+```
+
+The Git commit must match the revision specified in `requirements.txt`. The adapter source should resolve inside the active virtual environment's `site-packages` directory.
+
+#### Configure rendering and prepare the Cube checkpoint
 
 For headless MuJoCo rendering on Linux:
 
@@ -128,6 +155,42 @@ Run the checkpoint preparation tests without network access:
 HF_HUB_OFFLINE=1 python -m unittest discover -s tests -p test_prepare_checkpoint_cube.py -v
 ```
 
+#### Optional WorldModelLens adapter validation
+
+The upstream test suite requires a checkout of WorldModelLens at the
+same revision as the installed dependency. An editable installation
+is unnecessary.
+
+For a fresh checkout, run the following from the ICWM repository root.
+
+```bash
+revision=$(sed -n 's/^world-model-lens @ .*@//p' requirements.txt)
+
+git clone https://github.com/Bhavith-Chandra/WorldModelLens.git
+git -C WorldModelLens switch --detach "$revision"
+```
+
+After preparing the frozen Cube checkpoint and reviewing its
+`config.json`, including nested Hydra targets, run:
+
+```bash
+MUJOCO_GL=egl \
+PYOPENGL_PLATFORM=egl \
+HF_HUB_OFFLINE=1 \
+LEWM_CKPT_DIR="$PWD/lewm-cube" \
+python -I WorldModelLens/tests/test_lewm_adapter.py -v
+```
+
+The pinned revision should pass all 11 tests without skips:
+
+- 10 synthetic adapter unit tests.
+- 1 real checkpoint integration test covering hooks and patching parity.
+
+These checks validate adapter behaviour against the native LeWM model.
+Closed-loop planning performance requires separate evaluation.
+
+#### Regenerating the lockfile
+
 The lockfile extends the shared project dependencies through
 `requirements-cube.in`. To regenerate it after dependency changes:
 
@@ -149,11 +212,15 @@ For other CUDA versions or platforms, adapt the PyTorch backend and resolve the 
 
 ### Phase D — Full `N=500` Stage 2 Suite
 - [ ] `python scripts/reproduce_cube_2610.py` (~24 min) → verify replay gates, `repeat_ICC`, and Table 1–6 parity.
-- [ ] `python scripts/stage2_localize_encoder_cube.py` (~13 min) → verify `median DG@1e-2 < 1e-2` and low/zero outliers.
-- [ ] `python scripts/stage2_localize_predictor_cube.py` (~1 min) → verify `max_out_proj_DG_diff < 1e-3`, `RS R²` high (`> 0.89`), and `pred.out_proj` `κ` behavior logged.
-- [ ] `python scripts/stage2_adaln_patching_cube.py` (~9 min) → verify `max_full_model_DG_diff < 1e-3`, steering `eta` optimum is **not** clipped at the grid boundary (unless explicitly noted).
+- [ ] `python scripts/stage2_localize_encoder_cube.py --trust-config` (~13 min) → verify `median DG@1e-2 < 1e-2` and low/zero outliers.
+- [ ] `python scripts/stage2_localize_predictor_cube.py --trust-config` (~1 min) → verify `max_out_proj_DG_diff < 1e-3`, `RS R²` high (`> 0.89`), and `pred.out_proj` `κ` behavior logged.
+- [ ] `python scripts/stage2_adaln_patching_cube.py --trust-config` (~9 min) → verify `max_full_model_DG_diff < 1e-3`, steering `eta` optimum is **not** clipped at the grid boundary (unless explicitly noted).
 - [ ] `python scripts/render_stage2_cube_plots.py` → inspect all 5 PNGs (`05_`–`09_`) for axis scaling, readable log ticks, and label collisions.
-- [ ] `python tests/test_cube_analysis.py -v` → confirm `OK`.
+- [ ] Run the test suite. Checkpoint-dependent tests require explicit authorisation of the reviewed checkpoint directory.
+  ```bash
+  ICWM_TRUSTED_LEWM_DIR="$PWD/lewm-cube" python tests/test_cube_analysis.py -v
+  ```
+  Confirm that `test_cube_bank_and_2610_parity` passes without being skipped. This requires the trusted checkpoint and the full counterfactual bank.
 
 ### Phase E — Provenance & Archiving
 - [ ] Confirm `ckpt_sha256`, `worldmodellens_git_sha`, `mujoco_version`, `torch_version`, and `eps_grid` are recorded in all JSON reports.

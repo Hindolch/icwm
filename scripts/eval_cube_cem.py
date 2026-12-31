@@ -28,6 +28,7 @@ from sklearn import preprocessing
 from torchvision import tv_tensors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from eval_reacher_cem import (
     LosslessHDF5Dataset,
     LosslessHDF5Writer,
@@ -35,6 +36,8 @@ from eval_reacher_cem import (
     load_lewm_checkpoint,
     resolve_eval_cases,
 )
+from icwm.wml_support import worldmodellens_git_sha
+from world_model_lens.backends import LeWMAdapter
 
 CUBE_ACTION_DIM = 5
 CUBE_BLOCK_LEN = 5
@@ -299,6 +302,9 @@ def main() -> None:
     model = load_lewm_checkpoint(args.ckpt_dir, device=device)
     print(f"[Model] Loaded {args.ckpt_dir} strictly ({sum(p.numel() for p in model.parameters()):,} params)")
 
+    adapter = LeWMAdapter(model=model)
+    print(f"[Model] Wrapped model in LeWMAdapter ({adapter.num_predictor_layers} predictor layers)")
+
     dataset = ensure_cube_dataset(
         dataset_path,
         num_episodes=num_collect,
@@ -401,6 +407,12 @@ def main() -> None:
             device=device,
             seed=args.seed + c_idx,
         )
+
+        if adapter.model is not solver.model:
+            raise RuntimeError(
+                "LeWMAdapter and CEMSolver do not reference the same model instance."
+            )
+
         policy = swm.policy.WorldModelPolicy(
             solver=solver,
             config=plan_config,
@@ -454,6 +466,7 @@ def main() -> None:
         "env_type": "single",
         "mujoco_version": mujoco.__version__,
         "torch_version": torch.__version__,
+        "worldmodellens_git_sha": worldmodellens_git_sha(),
         "device": device,
         "ckpt_dir": str(args.ckpt_dir),
         "dataset_path": str(dataset_path),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import json
 import sys
 import unittest
@@ -292,7 +293,20 @@ class TestCubeActionGeometry(unittest.TestCase):
         from world_model_lens.backends import LeWMAdapter
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        adapter = LeWMAdapter.from_checkpoint(CKPT_DIR, device=device, freeze=True)
+        trusted_dir = os.environ.get("ICWM_TRUSTED_LEWM_DIR")
+
+        if not trusted_dir or Path(trusted_dir).resolve() != CKPT_DIR.resolve():
+            self.skipTest(
+                f"Review {CKPT_DIR / 'config.json'} and set "
+                f"ICWM_TRUSTED_LEWM_DIR={CKPT_DIR}"
+            )
+
+        adapter = LeWMAdapter.from_checkpoint(
+            CKPT_DIR,
+            device=device,
+            freeze=True,
+            trust_config=True,
+        )
         bank = load_counterfactual_bank(BANK_PATH)
         self.assertEqual(bank.n_anchors, 500)
         self.assertEqual(bank.action_dim, 5)

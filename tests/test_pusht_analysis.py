@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import json
 import sys
 import tempfile
@@ -360,7 +361,20 @@ class TestPushTActionGeometry(unittest.TestCase):
         )
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        adapter = LeWMAdapter.from_checkpoint(CKPT_DIR, device=device, freeze=True)
+        trusted_dir = os.environ.get("ICWM_TRUSTED_LEWM_DIR")
+
+        if not trusted_dir or Path(trusted_dir).resolve() != CKPT_DIR.resolve():
+            self.skipTest(
+                f"Review {CKPT_DIR / 'config.json'} and set "
+                f"ICWM_TRUSTED_LEWM_DIR={CKPT_DIR}"
+            )
+
+        adapter = LeWMAdapter.from_checkpoint(
+            CKPT_DIR,
+            device=device,
+            freeze=True,
+            trust_config=True,
+        )
         bank = load_counterfactual_bank(BANK_PATH)
         s_chk = summarize_jacobian_bank(bank.J_env_emb[0], bank.J_mod_emb[0], bank.episode_ids, n_boot=100)
         self.assertTrue(np.isfinite(s_chk["D_G_median"]))

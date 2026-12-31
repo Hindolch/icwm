@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import json
 import sys
 import tempfile
@@ -193,7 +194,20 @@ class TestReacherActionGeometry(unittest.TestCase):
         self.assertTrue(0.12 <= s12["D_G_median"] <= 0.16)
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        adapter = LeWMAdapter.from_checkpoint(CKPT_DIR, device=device, freeze=True)
+        trusted_dir = os.environ.get("ICWM_TRUSTED_LEWM_DIR")
+
+        if not trusted_dir or Path(trusted_dir).resolve() != CKPT_DIR.resolve():
+            self.skipTest(
+                f"Review {CKPT_DIR / 'config.json'} and set "
+                f"ICWM_TRUSTED_LEWM_DIR={CKPT_DIR}"
+            )
+
+        adapter = LeWMAdapter.from_checkpoint(
+            CKPT_DIR,
+            device=device,
+            freeze=True,
+            trust_config=True,
+        )
         eps = float(bank.eps_grid[0])
         for idx in range(3):
             a_seqs, h_v = bank.perturbed_sequences_for_scale(idx, eps)
