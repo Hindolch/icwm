@@ -195,6 +195,9 @@ python scripts/eval_reacher_cem.py --num-eval 50 --out-json artifacts/reacher_ce
 # 2. Reproduce arXiv:2610.31716 on 458 Reacher anchors + build local bank (~5 min)
 python scripts/reproduce_reacher_2610.py --num-anchors 458 --save-bank artifacts/banks/reacher_anchors_v1.npz
 
+# Verify Reacher checkpoint parity using the reviewed checkpoint
+ICWM_TRUSTED_LEWM_DIR="$PWD/lewm-reacher" python tests/test_reacher_analysis.py -v
+
 # 3. Stage 1 / Extension 1: Encoder-depth scale-curvature & blur scan (~3 min)
 python scripts/stage1_localize_encoder.py --trust-config
 

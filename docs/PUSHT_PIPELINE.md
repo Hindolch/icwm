@@ -106,7 +106,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 ### Phase C — Code-Path Quick Check (Before Full `N=500`)
 - [ ] Run `python tests/test_pusht_analysis.py -v` (unit tests pass).
-- [ ] Run `--quick` suite: `eval_pusht_cem.py`, `reproduce_pusht.py`, `stage2_localize_encoder_pusht.py`, `stage2_localize_predictor_pusht.py`, `stage2_adaln_patching_pusht.py`, and `render_stage2_pusht_plots.py`.
+- [ ] Run `--quick` suite: `eval_pusht_cem.py`, `reproduce_pusht.py`, `stage2_localize_encoder_pusht.py`, `stage2_localize_predictor_pusht.py`, `stage2_adaln_patching_pusht.py`, and `render_stage2_pusht_plots.py`. The Stage 2 analysis scripts also require `--trust-config` in quick mode.
 - [ ] Verify `with_target=True` wins visual parity by orders of magnitude (`0.00206` vs `0.38394`), rollout MSEs pass, replay diffs are `0`, and `quick_10_`–`quick_15_` render `3×10⁻³` / `3×10⁻²` labels cleanly.
 
 ### Phase D — Full `N=500` Stage 2 Suite

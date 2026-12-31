@@ -103,7 +103,7 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 
 ### Phase C — Code-Path Quick Check (Before Full `N=500`)
 - [ ] Run `python tests/test_tworooms_analysis.py -v` (unit tests pass).
-- [ ] Run `--quick` suite: `eval_tworooms_cem.py`, `reproduce_tworooms.py`, `stage2_localize_encoder_tworooms.py`, `stage2_localize_predictor_tworooms.py`, `stage2_adaln_patching_tworooms.py`, `render_stage2_tworooms_plots.py`.
+- [ ] Run `--quick` suite: `eval_tworooms_cem.py`, `reproduce_tworooms.py`, `stage2_localize_encoder_tworooms.py`, `stage2_localize_predictor_tworooms.py`, `stage2_adaln_patching_tworooms.py`, `render_stage2_tworooms_plots.py`. The Stage 2 analysis scripts also require `--trust-config` in quick mode.
 - [ ] Confirm `tworooms_expert_eval100.h5` is the **real** exported dataset (no `[Dataset] WARNING: Collecting fallback...` line), `render_target_false` wins visual parity, and `wall_contact` / `free_space` are balanced (`14/30` vs `16/30`).
 
 ### Phase D — Full `N=500` Stage 2 Suite
