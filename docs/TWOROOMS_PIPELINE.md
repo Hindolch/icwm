@@ -109,11 +109,15 @@ Reference guide for adapting the `arXiv:2610.31716` Local Action Geometry protoc
 ### Phase D — Full `N=500` Stage 2 Suite
 - [ ] `python scripts/eval_tworooms_cem.py --num-eval 50 --chunk-size 20 --out-json artifacts/tworooms_cem_eval.json` (~2 min) → verify **`94.0%` (`47/50`)**.
 - [ ] `python scripts/reproduce_tworooms.py` (~12 min) → verify replay `0`, `repeat_ICC > 0.99`, `skip0 = 2/502`, and balanced regimes (`247` / `253`).
-- [ ] `python scripts/stage2_localize_encoder_tworooms.py` (~3 min) → verify `0/500` `enc.proj` outliers and `L7–L9` patch jump.
-- [ ] `python scripts/stage2_localize_predictor_tworooms.py` (~1s forward) → verify `max_out_proj_DG_diff < 1e-3` and clean gain/signed-alignment curves.
-- [ ] `python scripts/stage2_adaln_patching_tworooms.py` (~16 min) → verify `max_full_model_DG_diff < 1e-3` and additive sum `~1.0` (`L3–L4` peak).
+- [ ] `python scripts/stage2_localize_encoder_tworooms.py --trust-config` (~3 min) → verify `0/500` `enc.proj` outliers and `L7–L9` patch jump.
+- [ ] `python scripts/stage2_localize_predictor_tworooms.py --trust-config` (~1s forward) → verify `max_out_proj_DG_diff < 1e-3` and clean gain/signed-alignment curves.
+- [ ] `python scripts/stage2_adaln_patching_tworooms.py --trust-config` (~16 min) → verify `max_full_model_DG_diff < 1e-3` and additive sum `~1.0` (`L3–L4` peak).
 - [ ] `python scripts/render_stage2_tworooms_plots.py` → inspect all 6 PNGs (`16_`–`21_`) for axis scaling and legend overlap.
-- [ ] `python tests/test_tworooms_analysis.py -v` → confirm `OK`.
+- [ ] Run the test suite. Checkpoint-dependent tests require explicit authorisation of the reviewed checkpoint directory.
+  ```bash
+  ICWM_TRUSTED_LEWM_DIR="$PWD/lewm-tworooms" python tests/test_tworooms_analysis.py -v
+  ```
+  Confirm that `test_tworooms_bank_and_invariants` passes without being skipped. This requires the trusted checkpoint and the full counterfactual bank.
 
 ### Phase E — Provenance & Archiving
 - [ ] Confirm `ckpt_sha256`, `worldmodellens_git_sha`, `torch_version`, `eps_grid`, `branch_sampling_note`, and `excluded_zero_trace` are recorded in JSON reports.

@@ -182,6 +182,8 @@ Download [`quentinll/lewm-reacher`](https://huggingface.co/quentinll/lewm-reache
 huggingface-cli download quentinll/lewm-reacher config.json weights.pt --local-dir ./lewm-reacher
 ```
 
+> **Checkpoint security:** WorldModelLens uses Hydra to instantiate checkpoint configurations, which can execute Python code. Review the checkpoint's `config.json`, including nested Hydra targets, before passing `--trust-config`. Only use checkpoints from trusted sources.
+
 ### Step 5 — Verify ICWM unit tests & regenerate banks/results/figures
 ```bash
 # Run ICWM analysis & plotting unit tests
@@ -194,13 +196,13 @@ python scripts/eval_reacher_cem.py --num-eval 50 --out-json artifacts/reacher_ce
 python scripts/reproduce_reacher_2610.py --num-anchors 458 --save-bank artifacts/banks/reacher_anchors_v1.npz
 
 # 3. Stage 1 / Extension 1: Encoder-depth scale-curvature & blur scan (~3 min)
-python scripts/stage1_localize_encoder.py
+python scripts/stage1_localize_encoder.py --trust-config
 
 # 4. Stage 1 / Extensions 2 & 3: Predictor-depth & Signed Jacobian Alignment (~1 min)
-python scripts/stage1_localize_predictor.py
+python scripts/stage1_localize_predictor.py --trust-config
 
 # 5. Stage 1 / Extension 4: Causal AdaLN action-path patching (~1 min)
-python scripts/stage1_adaln_patching.py
+python scripts/stage1_adaln_patching.py --trust-config
 
 # 6. Re-render all 5 publication figures into our_Research_viz_res/ (~15 sec)
 python scripts/render_stage1_plots.py
