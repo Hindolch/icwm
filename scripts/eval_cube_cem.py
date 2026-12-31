@@ -464,6 +464,7 @@ def main() -> None:
         "env_type": "single",
         "mujoco_version": mujoco.__version__,
         "torch_version": torch.__version__,
+        "worldmodellens_git_sha": worldmodellens_git_sha(),
         "device": device,
         "ckpt_dir": str(args.ckpt_dir),
         "dataset_path": str(dataset_path),
