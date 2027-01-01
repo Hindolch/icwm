@@ -21,12 +21,22 @@ from icwm.action_geometry import (
     split_episodes_train_test,
     summarize_jacobian_bank,
 )
+from icwm.interventions import (
+    adaln_action_scale_intervention,
+    adaln_intervention_from_spec,
+    build_standard_reacher_specs,
+    compute_null_action_cond,
+    count_active_hooks,
+    make_intervention_spec,
+)
 from icwm.plots import (
     plot_adaln_patching_circuit,
     plot_baseline_reproduction,
     plot_encoder_scale_curvature,
     plot_predictor_depth_localization,
     plot_stage1_mechanistic_dashboard,
+    plot_stage3_cem_dissociation,
+    plot_stage3_cem_dose_response,
 )
 
 __all__ = [
@@ -49,9 +59,17 @@ __all__ = [
     "pixels_metric_vec",
     "split_episodes_train_test",
     "summarize_jacobian_bank",
+    "adaln_action_scale_intervention",
+    "adaln_intervention_from_spec",
+    "build_standard_reacher_specs",
+    "compute_null_action_cond",
+    "count_active_hooks",
+    "make_intervention_spec",
     "plot_baseline_reproduction",
     "plot_encoder_scale_curvature",
     "plot_predictor_depth_localization",
     "plot_adaln_patching_circuit",
     "plot_stage1_mechanistic_dashboard",
+    "plot_stage3_cem_dissociation",
+    "plot_stage3_cem_dose_response",
 ]
