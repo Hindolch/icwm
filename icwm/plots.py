@@ -1271,6 +1271,317 @@ def plot_stage3_cem_dose_response(
     return fig
 
 
+def plot_stage4_adaln_anatomy_and_pruning(
+    diag_report: Dict[str, Any],
+    env_name: str = "Reacher",
+    output_path: Optional[Union[str, Path]] = None,
+    save_pdf: bool = False,
+) -> Figure:
+    """3-panel Stage 4 figure: AdaLN channel anatomy, heavy-tail pathology & DP bounding, and offline pruning Pareto."""
+    _apply_pub_style()
+    anatomy = diag_report["adaln_anatomy"]
+    bench = {r["name"]: r for r in diag_report["pruning_benchmark"]}
+    layers = [f"L{l}" for l in range(6)]
+    x = np.arange(6)
+
+    ch_names = ["shift_msa", "scale_msa", "gate_msa", "shift_mlp", "scale_mlp", "gate_mlp"]
+    ch_labels = ["shift_msa", "scale_msa", "gate_msa", "shift_mlp", "scale_mlp", "gate_mlp"]
+    ch_colors = [
+        "#8ECAE6",  # shift_msa (light blue)
+        PALETTE["blue"],  # scale_msa (deep blue)
+        "#48CAE4",  # gate_msa (cyan)
+        "#F4A261",  # shift_mlp (peach)
+        PALETTE["orange"],  # scale_mlp (strong orange)
+        PALETTE["purple"],  # gate_mlp (purple)
+    ]
+
+    fig, axes = plt.subplots(1, 3, figsize=(18.0, 5.4))
+    fig.suptitle(
+        f"Stage 4 (Offline): Inside-the-Skull AdaLN Anatomy, DP-Aware Bounding & Zero-Retraining Pruning ({env_name}, N={diag_report['provenance'].get('n_anchors_total', 458)})",
+        fontsize=12.8,
+        fontweight="bold",
+        y=1.02,
+    )
+
+    # Panel A: Stacked AdaLN channel action-sensitivity energy share across L0..L5
+    ax = axes[0]
+    bottoms = np.zeros(6)
+    tot_sens = np.array([anatomy[lk]["total_param_action_sens_norm"] for lk in layers])
+    for cname, clab, col in zip(ch_names, ch_labels, ch_colors):
+        vals = np.array([
+            (anatomy[lk]["channels"][cname]["action_sens_norm_median"] ** 2)
+            / max(tot_sens[i] ** 2, 1e-12) * 100.0
+            for i, lk in enumerate(layers)
+        ])
+        ax.bar(x, vals, bottom=bottoms, width=0.62, color=col, edgecolor="white", lw=0.6, label=clab)
+        for i, v in enumerate(vals):
+            if v >= 22.0:
+                ax.text(
+                    x[i], bottoms[i] + v / 2.0, f"{v:.0f}%",
+                    ha="center", va="center", fontsize=8.0, fontweight="bold", color="white",
+                )
+        bottoms += vals
+
+    ax.axvline(3.5, color="#222222", linestyle="--", lw=1.3, alpha=0.8)
+    ax.text(1.5, 103.5, "MLP-dominated (L0–L3)", ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=PALETTE["orange"])
+    ax.text(4.5, 103.5, "MSA handoff\n(L4–L5)", ha="center", va="bottom", fontsize=8.3, fontweight="bold", color=PALETTE["blue"])
+    ax.set_xticks(x)
+    ax.set_xticklabels(layers)
+    ax.set_ylabel("Action Sensitivity Energy Share (%)")
+    ax.set_ylim(0, 118)
+    ax.set_title("A. AdaLN Channel Handoff: scale_mlp → scale_msa")
+    ax.legend(loc="lower left", ncol=2, fontsize=7.4, frameon=True, framealpha=0.92)
+
+    # Panel B: Heavy-tail pathology (p99/p50) & DP-aware tanh vs soft_clamp_band
+    ax = axes[1]
+    shift_msa_tail = [anatomy[lk]["channels"]["shift_msa"]["tail_ratio_p99_p50"] for lk in layers]
+    scale_msa_tail = [anatomy[lk]["channels"]["scale_msa"]["tail_ratio_p99_p50"] for lk in layers]
+    scale_mlp_tail = [anatomy[lk]["channels"]["scale_mlp"]["tail_ratio_p99_p50"] for lk in layers]
+    gate_mlp_tail = [anatomy[lk]["channels"]["gate_mlp"]["tail_ratio_p99_p50"] for lk in layers]
+
+    ax.plot(x, shift_msa_tail, "-o", color=PALETTE["crimson"], lw=2.4, ms=6.8, label="shift_msa (p99/p50)")
+    ax.plot(x, scale_msa_tail, "-s", color=PALETTE["blue"], lw=2.0, ms=5.8, label="scale_msa (p99/p50)")
+    ax.plot(x, scale_mlp_tail, "-^", color=PALETTE["orange"], lw=2.0, ms=5.8, label="scale_mlp (p99/p50)")
+    ax.plot(x, gate_mlp_tail, "--d", color=PALETTE["purple"], lw=1.8, ms=5.2, label="gate_mlp (p99/p50)")
+    ax.annotate(
+        f"L5 shift_msa\n{shift_msa_tail[5]:.1f}× tail!",
+        xy=(5, shift_msa_tail[5]),
+        xytext=(3.1, shift_msa_tail[5] - 2.2),
+        arrowprops=dict(arrowstyle="->", color=PALETTE["crimson"], lw=1.3),
+        fontsize=8.6, fontweight="bold", color=PALETTE["crimson"],
+    )
+    ax.set_xticks(x)
+    ax.set_xticklabels(layers)
+    ax.set_ylabel("Heavy-Tail Ratio  (|p99| / |p50|)")
+    ax.set_ylim(0, max(shift_msa_tail) * 1.15)
+    ax.set_title("B. Heavy-Tail AdaLN Excursions Peak at L5")
+    ax.legend(loc="upper left", fontsize=7.8)
+
+    # Panel C: Offline Zero-Retraining Pruning + DP Bounding (5-step MSE & WAPE%)
+    ax = axes[2]
+    show_specs = [
+        ("base_6L_vanilla", "6L Vanilla", PALETTE["gray"]),
+        ("base_6L_dp_tanh99", "6L DP-tanh", PALETTE["crimson"]),
+        ("base_6L_dp_soft99", "6L DP-soft", PALETTE["blue"]),
+        ("prune4L_keep1234_raw", "4L Raw", "#ADB5BD"),
+        ("prune4L_keep1234_eta1p35_soft", "4L η1.35+soft", PALETTE["sky"]),
+        ("prune3L_keep234_raw", "3L Core Raw", "#CED4DA"),
+        ("prune3L_keep234_eta1p75_soft", "3L Core+soft", PALETTE["teal"]),
+        ("prune3L_ctrl015_eta2p20", "3L Outer Ctrl", PALETTE["orange"]),
+    ]
+    present = [(k, lb, c) for (k, lb, c) in show_specs if k in bench]
+    y_pos = np.arange(len(present))
+    wapes = [bench[k]["wape_1e2_pct"] for k, _, _ in present]
+    mses = [bench[k]["mse_5step"] for k, _, _ in present]
+    cols = [c for _, _, c in present]
+    lbs = [lb for _, lb, _ in present]
+
+    bars = ax.barh(y_pos, wapes, height=0.62, color=cols, edgecolor="#333333", lw=0.7)
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(lbs, fontsize=8.4)
+    ax.invert_yaxis()
+    ax.set_xlabel("Held-Out WAPE @ ε=1e-2 (%) ↓  [annotated with 5-step MSE]")
+    ax.set_xlim(0, max(wapes) * 1.38)
+    for bar, wv, mv in zip(bars, wapes, mses):
+        ax.text(
+            wv + 0.7, bar.get_y() + bar.get_height() / 2.0,
+            f"{wv:.1f}%  (MSE {mv:.3f})",
+            va="center", ha="left", fontsize=7.8, fontweight="bold", color="#222222",
+        )
+    ax.set_title("C. Zero-Retraining Offline Recovery (Disjoint Eval)")
+
+    fig.tight_layout()
+    _save_figure(fig, output_path, save_pdf=save_pdf)
+    return fig
+
+
+def plot_stage4_pruned_cem_pareto(
+    stage4_report: Dict[str, Any],
+    stats_summary: Optional[Dict[str, Any]] = None,
+    env_name: str = "Reacher",
+    output_path: Optional[Union[str, Path]] = None,
+    save_pdf: bool = False,
+) -> Figure:
+    """3-panel Stage 4 closed-loop CEM figure (500 eps x 2 seeds = 1,000 eps/condition):
+      A. Pareto Frontier: Closed-Loop CEM Success% (95% CI + per-seed markers) vs Real CEM Speedup
+      B. Continuous Final qpos L2 Error (95% CI) across all 8 conditions
+      C. DP-Aware `soft_clamp_band` Paired Delta vs Unbounded AdaLN across depths (6L, 4L, 3L)
+    """
+    _apply_pub_style()
+    pooled = stage4_report["pooled_summary"]
+    prov = stage4_report.get("provenance", {})
+    n_per_seed = prov.get("num_eval_per_seed", 500)
+    n_seeds = len(prov.get("seeds", [42, 123]))
+
+    fig, axes = plt.subplots(1, 3, figsize=(18.4, 5.8))
+    fig.suptitle(
+        f"Stage 4: Zero-Retraining Depth Pruning & DP-Aware AdaLN-Zero in Closed-Loop CEM "
+        f"({env_name}, {n_per_seed} eps × {n_seeds} seeds = {n_per_seed * n_seeds:,} eps/condition)",
+        fontsize=12.8,
+        fontweight="bold",
+        y=1.02,
+    )
+
+    # Panel A: Closed-Loop CEM Pareto Frontier (Success% vs Real Speedup)
+    ax = axes[0]
+    pareto_meta = {
+        "base_6L_vanilla": ("6L Vanilla (81.3%)", PALETTE["slate"], "o", (12, 16)),
+        "base_6L_dp_soft": ("6L DP-soft (79.3%)", PALETTE["gray"], "D", (6, -30)),
+        "prune4L_keep1234_eta1p35": ("4L η=1.35 (79.2%)", PALETTE["sky"], "^", (12, 18)),
+        "prune4L_keep1234_eta1p35_soft": ("4L+DP-soft (76.3%)", PALETTE["blue"], "s", (-58, -28)),
+        "prune3L_keep234_raw": ("3L Raw (50.8%)", PALETTE["crimson"], "X", (-88, -2)),
+        "prune3L_ctrl015_eta2p20": ("3L Outer Ctrl\n{0,1,5} (63.5%)", PALETTE["orange"], "v", (-12, -36)),
+        "prune3L_keep234_eta1p75": ("3L η=1.75 (75.6%)", "#52B788", "^", (8, -28)),
+        "prune3L_keep234_eta1p75_soft": ("3L Core+DP-soft\n(76.4%, 1.57×)", PALETTE["teal"], "*", (14, 14)),
+    }
+
+    if "base_6L_vanilla" in pooled:
+        ax.axhline(
+            pooled["base_6L_vanilla"]["success_rate"],
+            color=PALETTE["gray"], linestyle="--", lw=1.2, alpha=0.7, zorder=1,
+        )
+
+    for cname, (lbl, col, mk, offset) in pareto_meta.items():
+        if cname not in pooled:
+            continue
+        p = pooled[cname]
+        sx = p["cem_speedup_x"] if p["cem_speedup_x"] is not None else 1.0
+        sy = p["success_rate"]
+        ci = p["success_rate_ci95"]
+        yerr = [[max(0.0, sy - ci[0])], [max(0.0, ci[1] - sy)]]
+        ms = 12.5 if mk == "*" else 8.0
+        ax.errorbar(
+            [sx], [sy], yerr=yerr, fmt=mk, color=col, ms=ms, capsize=3.5, lw=1.7,
+            markeredgecolor="#222222", markeredgewidth=0.7, zorder=5,
+        )
+        for s_sr in p.get("per_seed_success_rates", []):
+            ax.scatter([sx], [s_sr], color=col, s=16, alpha=0.45, zorder=4)
+        ax.annotate(
+            lbl,
+            (sx, sy),
+            textcoords="offset points",
+            xytext=offset,
+            fontsize=7.6,
+            fontweight="bold" if cname in ("prune3L_keep234_eta1p75_soft", "prune4L_keep1234_eta1p35", "base_6L_vanilla", "prune3L_ctrl015_eta2p20") else "normal",
+            color=col,
+            arrowprops=dict(arrowstyle="-", color=col, lw=0.75, alpha=0.65),
+        )
+
+    # Recovery arrow: 3L raw -> 3L core + gain + DP-soft
+    if "prune3L_keep234_raw" in pooled and "prune3L_keep234_eta1p75_soft" in pooled:
+        r0 = pooled["prune3L_keep234_raw"]
+        r1 = pooled["prune3L_keep234_eta1p75_soft"]
+        delta_rec = r1["success_rate"] - r0["success_rate"]
+        ax.annotate(
+            "",
+            xy=(r1["cem_speedup_x"], r1["success_rate"] - 2.6),
+            xytext=(r0["cem_speedup_x"], r0["success_rate"] + 2.6),
+            arrowprops=dict(arrowstyle="->", color=PALETTE["teal"], lw=2.0, linestyle="--"),
+        )
+        ax.text(
+            r0["cem_speedup_x"] - 0.03,
+            (r0["success_rate"] + r1["success_rate"]) / 2.0 - 1.5,
+            f"+{delta_rec:.1f} pp\nrecovery",
+            fontsize=8.2, fontweight="bold", color=PALETTE["teal"], va="center", ha="right",
+        )
+
+    ax.set_xlabel("Real End-to-End Closed-Loop CEM Speedup (× vs. 6L Vanilla) ↑")
+    ax.set_ylabel("Closed-Loop CEM Success Rate (%) ± 95% CI ↑")
+    ax.set_xlim(0.84, 1.92)
+    ax.set_ylim(44, 90)
+    ax.set_title("A. Speedup vs. Success Pareto Frontier (Zero Retraining)")
+
+    # Panel B: Continuous Tracking Error (Mean Final qpos L2, 95% CI) across all conditions
+    ax = axes[1]
+    order_b = [
+        ("base_6L_vanilla", "6L Vanilla", PALETTE["slate"]),
+        ("base_6L_dp_soft", "6L + DP-soft", PALETTE["gray"]),
+        ("prune4L_keep1234_eta1p35", "4L η1.35 (unb.)", PALETTE["sky"]),
+        ("prune4L_keep1234_eta1p35_soft", "4L η1.35 + DP-soft", PALETTE["blue"]),
+        ("prune3L_keep234_eta1p75_soft", "3L Core + DP-soft", PALETTE["teal"]),
+        ("prune3L_keep234_eta1p75", "3L Core (unb.)", "#52B788"),
+        ("prune3L_ctrl015_eta2p20", "3L Outer {0,1,5}", PALETTE["orange"]),
+        ("prune3L_keep234_raw", "3L Core Raw", PALETTE["crimson"]),
+    ]
+    present_b = [(k, lb, c) for (k, lb, c) in order_b if k in pooled]
+    yb = np.arange(len(present_b))
+    l2_vals = [pooled[k]["final_qpos_l2_mean"] for k, _, _ in present_b]
+    l2_cis = [pooled[k]["final_qpos_l2_ci95"] for k, _, _ in present_b]
+    l2_err = _ci_err(l2_vals, l2_cis)
+    b_cols = [c for _, _, c in present_b]
+    b_lbs = [lb for _, lb, _ in present_b]
+
+    bars = ax.barh(yb, l2_vals, xerr=l2_err, height=0.62, color=b_cols, edgecolor="#333333", lw=0.7, capsize=3)
+    ax.set_yticks(yb)
+    ax.set_yticklabels(b_lbs, fontsize=8.4)
+    ax.invert_yaxis()
+    ax.set_xlabel("Mean Final qpos L2 Error (rad, 95% CI) ↓")
+    max_x = max(ci[1] for ci in l2_cis)
+    ax.set_xlim(0, max_x * 1.48)
+    for idx_b, (bar, v, (k, _, _)) in enumerate(zip(bars, l2_vals, present_b)):
+        prog = pooled[k]["qpos_progress_mean"]
+        ci_hi = l2_cis[idx_b][1]
+        ax.text(
+            ci_hi + 0.005,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{v:.4f} (prog {prog:+.2f})",
+            va="center", ha="left", fontsize=7.8, fontweight="bold", color="#222222",
+        )
+    ax.set_title("B. Continuous Closed-Loop Joint Error (N=1,000/cond)")
+
+    # Panel C: Paired Delta of DP-Aware soft_clamp_band vs Vanilla/Unbounded at 6L, 4L, 3L
+    ax = axes[2]
+    dp_pairs = [
+        ("6L\n(Full)", "base_6L_vanilla", "base_6L_dp_soft"),
+        ("4L\n(33% Pruned)", "prune4L_keep1234_eta1p35", "prune4L_keep1234_eta1p35_soft"),
+        ("3L Core\n(50% Pruned)", "prune3L_keep234_eta1p75", "prune3L_keep234_eta1p75_soft"),
+    ]
+    pair_x, pair_lbls, d_sr, d_l2_pct, p_texts = [], [], [], [], []
+    for idx_p, (plbl, k_unb, k_dp) in enumerate(dp_pairs):
+        if k_unb in pooled and k_dp in pooled:
+            pair_x.append(idx_p)
+            pair_lbls.append(plbl)
+            d_sr.append(pooled[k_dp]["success_rate"] - pooled[k_unb]["success_rate"])
+            l2_red = (pooled[k_unb]["final_qpos_l2_mean"] - pooled[k_dp]["final_qpos_l2_mean"]) / max(
+                pooled[k_unb]["final_qpos_l2_mean"], 1e-8
+            ) * 100.0
+            d_l2_pct.append(l2_red)
+            ptxt = ""
+            if stats_summary and f"{k_dp}__vs__{k_unb}" in stats_summary:
+                st = stats_summary[f"{k_dp}__vs__{k_unb}"]
+                ptxt = f"p={st['mcnemar_p']:.3f}"
+            p_texts.append(ptxt)
+
+    if pair_x:
+        px = np.arange(len(pair_x))
+        w = 0.34
+        ax.axhline(0.0, color="#333333", lw=1.0)
+        b1 = ax.bar(px - w / 2, d_sr, width=w, color=PALETTE["blue"], edgecolor="#222222", lw=0.7, label="Δ Success Rate (pp, >0 = DP better)")
+        b2 = ax.bar(px + w / 2, d_l2_pct, width=w, color=PALETTE["teal"], edgecolor="#222222", lw=0.7, label="Final L2 Error Reduction (%, >0 = DP better)")
+        for bar, val in zip(b1, d_sr):
+            va = "bottom" if val >= 0 else "top"
+            off = 0.25 if val >= 0 else -0.25
+            ax.text(bar.get_x() + bar.get_width() / 2, val + off, f"{val:+.1f}pp", ha="center", va=va, fontsize=8.0, fontweight="bold", color=PALETTE["blue"])
+        for bar, val in zip(b2, d_l2_pct):
+            va = "bottom" if val >= 0 else "top"
+            off = 0.25 if val >= 0 else -0.25
+            ax.text(bar.get_x() + bar.get_width() / 2, val + off, f"{val:+.1f}%", ha="center", va=va, fontsize=8.0, fontweight="bold", color=PALETTE["teal"])
+        ymax = max(max(abs(v) for v in d_sr + d_l2_pct) * 1.45, 5.0)
+        ax.set_ylim(-ymax, ymax)
+        ax.set_xticks(px)
+        ax.set_xticklabels(
+            [f"{lb}\n({pt})" if pt else lb for lb, pt in zip(pair_lbls, p_texts)],
+            fontsize=8.6,
+        )
+        ax.set_ylabel("Paired DP-Aware soft_clamp_band Gain (>0 Better)")
+        ax.legend(loc="upper left", fontsize=7.6)
+    ax.set_title("C. Isolating DP-Aware soft_clamp_band Effect (All p > 0.07)")
+
+    fig.tight_layout()
+    _save_figure(fig, output_path, save_pdf=save_pdf)
+    return fig
+
+
 __all__ = [
     "plot_baseline_reproduction",
     "plot_encoder_scale_curvature",
@@ -1279,4 +1590,6 @@ __all__ = [
     "plot_stage1_mechanistic_dashboard",
     "plot_stage3_cem_dissociation",
     "plot_stage3_cem_dose_response",
+    "plot_stage4_adaln_anatomy_and_pruning",
+    "plot_stage4_pruned_cem_pareto",
 ]

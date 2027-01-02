@@ -7,7 +7,7 @@
 
 ---
 
-## 1. Where We Stand Right Now (~80–85% Complete)
+## 1. Where We Stand Right Now (~88–90% Complete)
 
 | Phase | Scope | Status | Key Artifact / Proof |
 |---|---|---|---|
@@ -15,8 +15,9 @@
 | **Stage 1 — Reacher Full Pipeline** | Native CEM (`80.0%`, 40/50), `2610.31716` parity (`N=458`), Extensions 1–4 + Residual Tuned-Lens (`L5 R²=0.999`) | **Done** | `artifacts/reacher_*.json` · Figs. `00_–04_` |
 | **Stage 2 — Cube, Push-T & Two-Rooms** | `2610.31716` Cube parity (`N=500`), Push-T (`N=500`, Free-Space vs Contact), Two-Rooms (`N=500`, Free-Space vs Wall-Contact), Extensions 1–4 + Residual Tuned-Lens | **Done** | `artifacts/{cube,pusht,tworooms}_*.json` · Figs. `05_–21_` |
 | **Stage 3A — Reacher Closed-Loop CEM Dissociation & Dose-Response** | **30 locked 50-ep CEM runs (`1,500` eps)**: all 6 single layers (`action_clamp` vs `block_ablate`), matched pairs/triples, & $\lambda / \eta$ dose-response | **Done** | `artifacts/interventions/reacher_cem_interventions_n50.json` · Figs. `22_–23_` |
+| **Stage 4 — AdaLN Anatomy, Zero-Retraining Depth Pruning & DP-Aware AdaLN** | Open-skull AdaLN channel anatomy + **8-condition × 500 eps × 2 seeds (`8,000` eps)** closed-loop CEM pruning & DP-aware `soft_clamp_band` suite | **Done** | `artifacts/interventions/reacher_stage4_*.json` · Figs. `24_–25_` |
 | **Stage 3B — Cube & Push-T Closed-Loop CEM** | Chunked 50-ep Cube baseline + **Cube `{L1,L2}` vs Push-T `{L4,L5}` double dissociation** + Cube non-oracle steering CEM | **Next (Final Exp!)** | Uses shared `icwm/interventions.py` + `eval_cube_cem.py` |
-| **Stage 4 — Paper Figures & Drafting** | Cross-env summary tables/figures + 8-page ICWM 2027 manuscript | **Pending Stage 3B** | `our_Research_viz_res/` (24 figs ready) |
+| **Paper Assembly & Drafting** | Unified cross-env summary figure + 8-page ICWM 2027 manuscript | **Pending Stage 3B** | `our_Research_viz_res/` (26 figs ready) |
 
 ---
 
@@ -60,6 +61,30 @@ To prove whether offline action-sensitivity layers causally drive closed-loop co
 | **Dose-Response ($\lambda \in [0, 1.5]$) & Gate Steering ($\eta$)** | `λ = 0.0/0.25/0.5/0.75/1.0/1.25/1.5`: **`22% / 40% / 58% / 70% / 80% / 70% / 56%`**<br>Offline `1e-3` WAPE steering (`η=1.25`): **`70.0%` (−10 pts vs baseline `80%`)** | **Symmetric inverted-U peaking cleanly at $\lambda = 1.0$.** Because Reacher's macroscopic (`1e-2`) gain is already `0.98`, steering $\eta=1.25$ over-amplifies planning gain—confirming Reacher's `1e-3` gain gap is a frozen-encoder artifact! |
 
 ![Stage 3 Dose-Response](our_Research_viz_res/23_reacher_stage3_cem_dose_response.png)
+
+---
+
+### 2.3 Stage 4 — Inside-the-Skull AdaLN Anatomy, Zero-Retraining Depth Pruning & DP-Aware AdaLN-Zero (`N = 1,000` Eps/Condition)
+
+Opening all 6 AdaLN modulation channels (`shift/scale/gate` for MSA & MLP) across `L0..L5` (`scripts/stage4_adaln_redundancy_diag.py`) and testing true physical block-skipping + residual gate gain reallocation + vectorized DP-aware `soft_clamp_band` (`icwm/pruning.py`, Huang et al. `arXiv:2602.22610` §4.4.2) across **8,000 closed-loop Reacher CEM episodes (`500 eps × 2 seeds = 1,000 eps/condition`, disjoint 600-ep lossless dataset)** yields three new results:
+
+![Stage 4 Offline Anatomy](our_Research_viz_res/24_reacher_stage4_adaln_anatomy_and_offline_pruning.png)
+![Stage 4 Closed-Loop CEM Pareto](our_Research_viz_res/25_reacher_stage4_pruned_cem_pareto.png)
+
+| Condition (`N = 1,000`, `500 × 2` Seeds) | Layers | Pooled Succ% `[95% CI]` | Seeds (`42` / `123`) | Mean `qpos L2` | Progress | Real CEM Speedup | Paired Test vs. Reference |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`base_6L_vanilla`** | 6 | **81.3%** `[78.8, 83.6]` | `81.8%` / `80.8%` | `0.0692` | `+0.856` | `1.00×` | Reference (`7.54 s/ep`) |
+| **`prune4L_keep1234_eta1p35`** | **4** | **79.2%** `[76.6, 81.7]` | `79.4%` / `79.0%` | **`0.0699`** | **`+0.854`** | **`1.40×`** | vs 6L: **NS** (McNemar $p=0.212$, Wilcoxon $p=0.235$) |
+| `base_6L_dp_soft` | 6 | **79.3%** `[76.7, 81.7]` | `78.6%` / `80.0%` | `0.0717` | `+0.855` | `0.91×` | vs 6L: **NS** ($p=0.192$, Wilcoxon $p=0.122$) |
+| **`prune3L_keep234_eta1p75_soft`** | **3** | **76.4%** `[73.7, 79.0]` | `77.8%` / `75.0%` | `0.0805` | `+0.845` | **`1.57×`** | vs 3L Raw: **`+25.6 pp`** ($p=3.0\times 10^{-34}$)<br>vs Outer Ctrl: **`+12.9 pp`** ($p=1.3\times 10^{-10}$) |
+| `prune4L_keep1234_eta1p35_soft` | 4 | **76.3%** `[73.7, 78.9]` | `77.6%` / `75.0%` | `0.0732` | `+0.854` | `1.27×` | vs 4L unb: `-2.9 pp` ($p=0.078$, NS) |
+| **`prune3L_keep234_eta1p75`** | **3** | **75.6%** `[72.9, 78.3]` | `76.4%` / `74.8%` | `0.0807` | `+0.847` | **`1.69×`** | vs 3L+DP-soft: `-0.8 pp` ($p=0.667$, NS) |
+| `prune3L_ctrl015_eta2p20` *(outer ctrl)* | 3 | **63.5%** `[60.6, 66.5]` | `64.2%` / `62.8%` | `0.1284` | `+0.786` | `1.66×` | Confirms `{L2,L3,L4}` core is irreplaceable |
+| `prune3L_keep234_raw` *(no gain)* | 3 | **50.8%** `[47.7, 53.8]` | `50.8%` / `50.8%` | `0.1911` | `+0.725` | `1.59×` | Uncompensated 50% pruning baseline |
+
+- **AdaLN Channel Handoff & `L5` Heavy-Tail Spike:** `L0–L3` inject action via **`scale_mlp`** (`29.7% → 43.8%` energy), handing off at `L4–L5` to **`scale_msa`** (`38.1% → 50.9%`); `L5`'s `shift_msa` exhibits a **`19.0×` p99/p50 heavy-tail ratio** (`max = 3.61`), explaining `L5`'s peak neutral-state drift.
+- **Zero-Retraining Depth Pruning Works Live in Closed-Loop CEM:** Dropping 33% of predictor blocks (`{L0, L5}`, `η=1.35`) is **statistically indistinguishable from full 6L** (`79.2%` vs. `81.3%`, $p=0.212$; `L2 = 0.0699` vs. `0.0692`, $p=0.235$) at **`1.40×` real end-to-end CEM speedup**; dropping 50% (`{L0, L1, L5}`, `η=1.75`) retains **93–94%** of full 6L success at **`1.57×–1.69×` speedup**, beating raw pruning by **`+25.6 pp` ($p=3.0\times 10^{-34}$)** and gain-matched outer `{L0, L1, L5}` by **`+12.9 pp` ($p=1.3\times 10^{-10}$)**.
+- **DP-Aware AdaLN-Zero Nuance on Frozen Weights:** Naive `M·tanh(x/M)` shrinks in-distribution bulk gain by `-8%` (offline WAPE `10.0% → 14.0%`), whereas §4.4.2 **`soft_clamp_band`** preserves bulk identity (`10.2%` offline WAPE) and causes **zero statistically significant closed-loop degradation across all depths** (`p = 0.192` at 6L, `p = 0.078` at 4L, `p = 0.667` / `+0.8 pp` at 3L).
 
 ---
 
