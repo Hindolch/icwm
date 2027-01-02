@@ -1,237 +1,191 @@
 # ICWM 2027 — Mechanistic Localization of Local Action Geometry in JEPA World Models
 
 > **Repository:** [`https://github.com/Hindolch/icwm`](https://github.com/Hindolch/icwm)  
-> **Anchor Paper:** Vasilev & Nayak (`arXiv:2610.31716`, *Does LeWorldModel Preserve Local Action Geometry?*, stored in [`papers/LocalActionGeometry_2610.31716.pdf`](papers/LocalActionGeometry_2610.31716.pdf))  
-> **Model & Interpretability Stack:** Frozen [LeWM](https://github.com/lucas-maes/le-wm) checkpoints and [WorldModelLens](https://github.com/Bhavith-Chandra/WorldModelLens), pinned in `requirements.txt`.
-> **Full Research Plan, Equations & 4-Person Team Split:** [`RESEARCH.md`](docs/RESEARCH.md)
+> **Anchor Paper:** Vasilev & Nayak (`arXiv:2610.31716`, *Does LeWorldModel Preserve Local Action Geometry?*, [`papers/LocalActionGeometry_2610.31716.pdf`](papers/LocalActionGeometry_2610.31716.pdf))  
+> **Model & Interpretability Stack:** Frozen [LeWM](https://github.com/lucas-maes/le-wm) checkpoints (`reacher`, `cube`, `pusht`, `tworooms`) + [WorldModelLens](https://github.com/Bhavith-Chandra/WorldModelLens) (`LeWMAdapter` merged upstream in [PR #88](https://github.com/Bhavith-Chandra/WorldModelLens/pull/88), pinned in `requirements.txt`)  
+> **Detailed Specs & Pipeline Docs:** [`docs/RESEARCH.md`](docs/RESEARCH.md) · [`docs/CUBE_PIPELINE.md`](docs/CUBE_PIPELINE.md) · [`docs/PUSHT_PIPELINE.md`](docs/PUSHT_PIPELINE.md) · [`docs/TWOROOMS_PIPELINE.md`](docs/TWOROOMS_PIPELINE.md)
 
 ---
 
-## 1. Executive Summary — What Is Done & What We Have Found So Far
+## 1. Where We Stand Right Now (~80–85% Complete)
 
-We have completed **Stage 0** (environment parity, frozen LeWM native CEM planning, exact `arXiv:2610.31716` reproduction on Reacher) and **Stage 1 / Gate 1** (all 4 mechanistic extensions + publication figures on Reacher, `N = 458` anchors, zero replay drift). Our LeWMAdapter contribution has been merged upstream in [WorldModelLens PR #88](https://github.com/Bhavith-Chandra/WorldModelLens/pull/88).
-
-![Stage 1 Executive Dashboard](our_Research_viz_res/00_reacher_stage1_executive_dashboard.png)
-
-### 1.1 Stage 0 — Baseline Reproduction Parity (DMC Reacher)
-
-| Check | Reference Target (`2610.31716` / LeWM) | Our Reproduced Result | Status |
+| Phase | Scope | Status | Key Artifact / Proof |
 |---|---|---|---|
-| **Native Frozen LeWM CEM Planning (50 eps, lossless HDF5)** | `~80–88%` success | **`80.0%` (40/50)** · 1-step MSE `0.0145`, 5-step MSE `0.0463` | **PASS** |
-| **Snapshot Replay Audit (`N=458` anchors)** | `qpos/qvel < 1e-12`, exact pixels | `ctx_pix_diff = 0`, `branch_pix_diff = 0`, `qpos/qvel diff = 0.0` | **PASS** |
-| **$\epsilon = 10^{-3}$:** $D_G$ / $\theta_1$ / $\kappa_{\text{env}}$ / $\kappa_{\text{mod}}$ / Model WAPE | `0.465` / `36.0°` / `4.49` / `4.50` / `33.2%` | **`0.4325`** `[0.406, 0.473]` / **`33.91°`** / `4.12` / `4.12` / **`32.5%`** (Env `16.2%`, Iso `24.2%`, Oracle `26.4%`) | **PASS** |
-| **$\epsilon = 3\times 10^{-3}$:** $D_G$ / $\theta_1$ / Model WAPE | `0.308` / `20.7°` / `20.6%` | **`0.2711`** / **`18.47°`** / **`20.5%`** | **PASS** |
-| **$\epsilon = 10^{-2}$:** $D_G$ / $\theta_1$ / Model WAPE | `0.141` / `8.9°` / `10.3%` | **`0.1381`** `[0.127, 0.147]` / **`8.49°`** / **`10.0%`** | **PASS** |
-| **Table 6 Cross-Scale (`1e-3 → 1e-2`):** Pose / Pixels / Env Emb / Model Emb | `9.3e-7` / `0.113` / `0.433` / `~0.01°` | **`9.23e-7`** / **`0.1173`** / **`0.4150`** (`31.9°`) / **`7.96e-5`** (`0.004°`) | **PASS** |
+| **Stage 0 — Foundation & Upstream PR** | `LeWMAdapter` (15 enc + 33 pred/AdaLN hooks, Logit-Lens, AdaLN patching/steering) merged into `WorldModelLens` | **Done** | [WorldModelLens PR #88](https://github.com/Bhavith-Chandra/WorldModelLens/pull/88) · pinned `a7ce31f` |
+| **Stage 1 — Reacher Full Pipeline** | Native CEM (`80.0%`, 40/50), `2610.31716` parity (`N=458`), Extensions 1–4 + Residual Tuned-Lens (`L5 R²=0.999`) | **Done** | `artifacts/reacher_*.json` · Figs. `00_–04_` |
+| **Stage 2 — Cube, Push-T & Two-Rooms** | `2610.31716` Cube parity (`N=500`), Push-T (`N=500`, Free-Space vs Contact), Two-Rooms (`N=500`, Free-Space vs Wall-Contact), Extensions 1–4 + Residual Tuned-Lens | **Done** | `artifacts/{cube,pusht,tworooms}_*.json` · Figs. `05_–21_` |
+| **Stage 3A — Reacher Closed-Loop CEM Dissociation & Dose-Response** | **30 locked 50-ep CEM runs (`1,500` eps)**: all 6 single layers (`action_clamp` vs `block_ablate`), matched pairs/triples, & $\lambda / \eta$ dose-response | **Done** | `artifacts/interventions/reacher_cem_interventions_n50.json` · Figs. `22_–23_` |
+| **Stage 3B — Cube & Push-T Closed-Loop CEM** | Chunked 50-ep Cube baseline + **Cube `{L1,L2}` vs Push-T `{L4,L5}` double dissociation** + Cube non-oracle steering CEM | **Next (Final Exp!)** | Uses shared `icwm/interventions.py` + `eval_cube_cem.py` |
+| **Stage 4 — Paper Figures & Drafting** | Cross-env summary tables/figures + 8-page ICWM 2027 manuscript | **Pending Stage 3B** | `our_Research_viz_res/` (24 figs ready) |
 
 ---
 
-### 1.2 Stage 1 — Four Headline Mechanistic Discoveries (Reacher, `N = 458`)
+## 2. Unified Scientific Findings Across All 4 Environments (`N = 1,958` Anchors)
 
-1. **Extension 1 — The `4×` Cross-Scale Jump Is NOT Patch-Boundary Noise; It Localizes to Late CLS Aggregation (`enc.blocks.9..11`) + `enc.proj`:**
-   - **Patch tokens stay flat across all 12 ViT blocks:** Cross-scale $\Delta\tilde{G}(10^{-3}\to 10^{-2})$ is `0.1173` (`6.41°`) in RGB pixels, `0.1230` (`6.47°`) at `enc.patch_embed`, and only `0.1531` (`8.47°`) at `enc.norm [patches]`.
-   - **Sharp late-CLS phase transition:** Inside the CLS token, `blocks.0..6` remain flat (`0.18–0.21`, `8°–10°`) and pixel-aligned (`D_G vs Model(1e-2) = 0.76–0.88`). Then across **`enc.blocks.9..11`**, cross-scale rotation explodes **`15.69° (L8) → 28.29° (L9) → 33.89° (L10) → 40.71° (L11)`** (`ΔG: 0.230 → 0.366`) at the exact layers translating pixels into physical pose (`D_G vs Model(1e-2)` drops `0.586 → 0.222`).
-   - **SIGReg projector (`enc.proj`):** Adds the final step (`ΔG: 0.368 → 0.415`, **`κ` jumps `2.66 → 4.12`**) while snapping `D_G vs Model(1e-2)` to `0.1381`.
-   - **True kinematics match:** `D_G(model, phys.pose) = 0.0656`—the frozen predictor learned clean, scale-invariant joint kinematics; the `ε=1e-3` gap is injected by the frozen encoder's late CLS + projector compression.
-   - **Sub-pixel Gaussian blur (`σ = 1.0 px`) diagnostic:** Reduces `ΔG` from `0.415 → 0.350` (`31.9° → 25.3°`) and `D_G(1e-3)` from `0.4325 → 0.3780` (~16–20% sub-pixel quantization, ~80% learned late-CLS nonlinearity).
+### 2.1 Cross-Environment Offline Localization Summary (Stages 0–2)
 
-2. **Extensions 2 & 3 — Isotropic Action Encoder, Instant `L0` Pose Lock, Linear ODE-Like Gain Integration, Zero Sign Flips, and Matched `pred_proj` `κ` Jump:**
-   - **`act.embed` is isotropic (`κ = 1.05`, `D_G(pose) = 0.361`)** — state-dependent local geometry is not in the action encoder.
-   - **`pred.blocks.0` forms 72% of physical pose geometry in a single block:** `D_G(pose)` drops `0.361 → 0.100`, `D_G(1e-2)` drops `0.399 → 0.205` (`θ₁ = 11.73°` via Logit-Lens).
-   - **Linear gain integration (Logit-Lens, `ε=1e-2`):** Gain climbs almost uniformly across all 6 blocks: `0.137 (L0) → 0.316 (L1) → 0.500 (L2) → 0.694 (L3) → 0.865 (L4) → 0.980 (L5)`. Directional alignment converges by `L1` (`Oracle-gain WAPE = 9.89%` vs final `8.65%`), while raw WAPE tracks gain (`86.4% → 9.97%`).
-   - **Sign-blindness gap (Appendix B of `2610.31716`) closed:** Zero sign flips at any layer or scale—`cos_signed` climbs `+0.701 → +0.977` (`c1 = +0.9907`, `c2 = +0.9472` at `ε=1e-2`; `+0.8065` / `+0.9282` at `ε=1e-3`).
-   - **Matched projector `κ` jump:** Raw predictor `κ` stays `2.27–2.76` through `L0..L5` + `pred.norm`, then jumps **`2.76 → 4.12`** inside `pred.out_proj` (`pred_proj` BN-MLP)—mirroring `enc.proj` (`2.66 → 4.12`).
+| Dimension | **DMC Reacher** (`N=458, d_a=2`) | **OGBench Cube** (`N=500, d_a=5`) | **Push-T** (`N=500, d_a=2`) | **Two-Rooms** (`N=500, d_a=2`) |
+|---|---|---|---|---|
+| **Baseline CEM Success** | **80.0%** (`40/50`) | **65.0%** (`13/20`, chunked 50-ep pending) | **82.0%** (`41/50`) | **94.0%** (`47/50`) |
+| **Small→Large Scale $D_G$** | `0.432 → 0.138` *(ref `0.465 → 0.141`)* | `0.504 → 0.267` *(ref `0.508 → 0.271`)* | `0.427 → 0.197` *(`3e-3 → 3e-2`)* | `0.205 → 0.056` |
+| **Top-1 Angle $\theta_1$** | `33.9° → 8.5°` | `41.3° → 20.6°` *(Top-2 `39.0°`)* | `35.0° → 17.6°` | `11.5° → 2.3°` |
+| **Model WAPE (Oracle)** | `32.5% (26.4%) → 10.0%` | `55.1% (31.6%) → 27.9%` | `50.3% → 18.0%` | `27.7% → 6.3%` |
+| **Ext. 1 — Encoder Scale Jump** | Patches flat (`0.12→0.15`); late CLS (`L9–11`) + `enc.proj` (`0.415`); blur **`-16–20%`** | Patches flat (`0.09–0.13`); late CLS + `enc.proj` (`0.501`); blur **`-3%` (~97% learned 3D curvature!)** | Patches jump mid-depth (`L5→L6`, `0.17→0.26`); blur **`-29–33%`** | Patches jump (`L5→L9`, `0.06→0.24` > proj `0.179`); blur **`-29%`** |
+| **Ext. 2 — `pred_proj` $\kappa$ Jump** | `2.76 → 4.12` (`1.5×`, mirrors `enc.proj`) | **`1,712 → 10,825` (`6.3×`!!)** *(isolates Cube's 4× $\kappa$ blow-up)* | `1.88 → 2.00` *(none)* | `3.02 → 3.51` *(mild)* |
+| **Ext. 3 — Signed Alignment** | `+0.81 → +0.98` (`c1=+0.99`) · **0 sign flips** | `+0.61 → +0.89` · **0 sign flips** | `+0.57 → +0.91` · **0 sign flips** | `+0.77 → +0.97` · **0 sign flips** |
+| **Ext. 4 — AdaLN Integrator (`Σ suff / Σ nec`)** | `1.013 / 0.997` · Peak **`L3–L4` (`44.3%`)** | `1.064 / 0.947` · Peak **`L1–L2` (`47.5%`)** | `1.085 / 0.947` · Peak **`L4–L5` (`43.3%`, Contact `49.4%`)** | `1.014 / 0.989` · Peak **`L3–L4` (`42.6%`)** |
+| **Non-Oracle Test Steering WAPE** | `33.3% → 31.8%` (`η=1.25`) | **`53.8% → 38.6%` (all, `η=2.25`) / `37.0%` (`L1`, `η=4.5`)** | **`50.4% → 38.7%`** (`η=1.8`) | **`28.6% → 24.3%`** (`η=1.8`) |
 
-3. **Extension 4 — Causal AdaLN Circuit Is a Near-Exact *Parallel Additive Integrator* Peaking at Mid-Late `L3–L4`:**
-   - **Near-exact additive superposition:** Single-layer sufficiency norm fractions `||J_l|| / ||J_full||` are `L0: 0.127`, `L1: 0.147`, `L2: 0.174`, **`L3: 0.221`**, **`L4: 0.222`**, `L5: 0.123` (**sum = `1.013`**). Leave-one-out necessity losses (`1 - ||J_{-l}|| / ||J_full||`) match to `< 0.005` (`L0: 0.125`, `L1: 0.145`, `L2: 0.172`, **`L3: 0.218`**, **`L4: 0.220`**, `L5: 0.118`; **sum = `0.997`**).
-   - **Every block writes in the same direction:** Single-layer sufficiency `cos_signed(J_l, J_full) = +0.972 to +0.994` (`c1 = +0.968 to +0.986` at `ε=1e-2`).
-   - **Peak causal sensitivity at `L3–L4` (`44.3%`):** Clamping action input at `L3` or `L4` alone more than doubles `1e-2` WAPE (`9.97% → 23.2% / 23.9%`, vs `15.2%` for `L0`/`L5`).
-   - **Non-oracle calibration-split AdaLN gate steering (50/50 disjoint episodes):** Improves held-out test `ε=1e-3` WAPE from `33.31% → 32.16%` (peak `L4` alone) and `31.81%` (all layers).
+**Four Headline Cross-Environment Mechanistic Laws:**
+1. **3D vs. 2D Encoder Fragility Split (Resolves `2610.31716` Table 6):** In 3D MuJoCo (**Cube**, **Reacher**), patch tokens stay flat across all 12 ViT blocks and small-scale fragility localizes to **late CLS aggregation (`L9–L11`) + `enc.proj`** (~97% learned 3D curvature on Cube, ~80% on Reacher). In 2D planar sprites (**Push-T**, **Two-Rooms**), patch tokens jump mid-depth (`L5→L9`) and sub-pixel blur removes `29–33%` of fragility.
+2. **Cube's Eccentricity Explosion Isolates to `pred_proj`:** Across depth, Cube's raw predictor $\kappa$ stays `~1,700–1,900` through `pred.norm`, then jumps **`6.3×` (`1,712 → 10,825`) inside `pred_proj`**—matching Reacher's `1.5×` projector jump (`2.76 → 4.12`) while Push-T shows none.
+3. **Zero Sign Flips Anywhere (Closes `2610.31716` Appendix B):** Signed Jacobian alignment (`cos_signed`, `c1`) is strictly positive from `L0` to `L5` across all 4 frozen models.
+4. **Universal Parallel Additive AdaLN Integrator with Task- & Contact-Dependent Peak Depth:** Every LeWM predictor sums parallel, directionally aligned (`cos ≥ 0.97`) action writes across all 6 AdaLN blocks (`Σ ≈ 1.01–1.08`), while peak depth shifts systematically: **early `L1–L2` on 3D Cube**, **mid-late `L3–L4` on Reacher & Two-Rooms**, and **late `L4–L5` on Push-T** (with contact/wall-collision actively shifting weight later inside the same frozen weights; Figs. `15_`, `21_`).
 
-### 1.3 Honest Hypothesis Audit (What Held vs. What Surprised Us)
+---
 
-| Initial Hypothesis | Reacher Verdict | Impact on Next Experiments (Cube + CEM) |
+### 2.2 Stage 3A — Closed-Loop CEM Causal Dissociation & Dose-Response (Reacher, `N = 50` Locked Eps)
+
+To prove whether offline action-sensitivity layers causally drive closed-loop control—and **dissociate action processing from general state computation**—we ran **30 locked 50-episode CEM conditions (`1,500` episodes)** comparing:
+- **`action_clamp` (`c_l ← c_l(0)`):** Clamps ONLY AdaLN action conditioning to the neutral mean action while keeping attention, MLP, and baseline state dynamics bit-exact (**neutral 5-step drift `~3×10⁻¹⁴`**).
+- **`block_ablate` (`gate = 0`):** Zeroes `gate_msa` and `gate_mlp`, turning block $l$ into a pure skip (**neutral 5-step drift `3.3×10⁻³` to `1.25×10⁻²`**, peaking at `L5`).
+
+![Stage 3 Causal Dissociation](our_Research_viz_res/22_reacher_stage3_cem_dissociation.png)
+
+| Key Test (`N = 50` Locked Reacher Episodes) | Result | What It Proves |
 |---|---|---|
-| Encoder causes `4×` scale jump (patch edges or projector) | **Held & sharpened** — patch edges falsified; late CLS (`L9–L11`) + `enc.proj` confirmed | Check if Cube's `0.08 → 0.49` jump also localizes to late CLS (`L9–L11`) |
-| Predictor aligns with true kinematics (`D_G` small) | **Strongly held** (`D_G(model, phys.pose) = 0.0656`) | Check `D_G(model, phys.pose)` on 5-D Cube |
-| Mid-layers might beat final layer before readout degrades them | **Falsified on Reacher** (`L4 ≈ L5`), **BUT** found `1.5×` `κ` jump in `pred_proj` (`2.76 → 4.12`) | **High-priority Cube test:** does `pred_proj` or an AdaLN block cause Cube's `4×` `κ` blow-up (`2,840 → 10,700`)? |
-| Sparse mid-layer AdaLN circuit | **Sharpened:** parallel additive integrator (`Σ = 1.01`) peaking at `L3–L4` (`44.3%`) | Test peak `L3/L4` vs low-impact `L0/L5` ablations in closed-loop CEM + check if Cube has the same additive structure |
-| Non-oracle AdaLN gate steering improves WAPE | **Modest on Reacher** (`-1.5` pts, since Reacher gain is already `0.80–0.98`) | **Main test is Cube**, where `50%` gain under-reaction accounts for **24.1 pts** of WAPE! |
+| **6-Layer Offline ↔ Closed-Loop Correlation (`L0..L5`)** | `action_clamp` Mean `qpos L2`: **Spearman $\rho = +0.771$, Pearson $r = +0.780$**<br>`block_ablate` Mean `qpos L2`: **$\rho = +0.771$, $r = +0.752$** (`SR drop`: $\rho = +0.714$) | Offline AdaLN sensitivity strongly predicts closed-loop control error across all 6 blocks. |
+| **Action Processing vs. State Computation (`L3–L4` vs. `L5`)** | `block_ablate_L5` *(highest open-loop state drift `1.25e-2`)*: **`84.0%`, `L2 = 0.0553`** *(0 harm!)*<br>`action_clamp_peak_L3_L4` *(state drift `3e-14`)*: **`54.0%`, `L2 = 0.1894`** *(harder hit than `block_ablate_peak_L3_L4` = `64.0%`, `L2 = 0.0750`!)* | `{L3, L4}` matters specifically for **action processing**, not generic state propagation; `L2` carries dual state+action routing (`block_ablate_L2 = 58%`, `{L2,L3,L4} = 38%`). |
+| **Matched Pairs & Triples (Peak vs. Low)** | Low `{L0, L5}`: **`76%` (`action_clamp`), `80%` (`block_ablate`, 0 drop!)**<br>Peak `{L3, L4}`: **`54%` (`action_clamp`, −22 pts, 3.0× L2)**, **`64%` (`block_ablate`)**<br>Bot-3 `{L0,L1,L5}` vs Top-3 `{L2,L3,L4}`: `60–64%` vs **`38%` (`block_ablate`) / `L2=0.421` (`action_clamp`)** | Deleting 1/3 of the predictor (`{L0, L5}`) leaves CEM intact (`80%`); clamping `{L3, L4}` collapses planning by −26 pts. |
+| **Dose-Response ($\lambda \in [0, 1.5]$) & Gate Steering ($\eta$)** | `λ = 0.0/0.25/0.5/0.75/1.0/1.25/1.5`: **`22% / 40% / 58% / 70% / 80% / 70% / 56%`**<br>Offline `1e-3` WAPE steering (`η=1.25`): **`70.0%` (−10 pts vs baseline `80%`)** | **Symmetric inverted-U peaking cleanly at $\lambda = 1.0$.** Because Reacher's macroscopic (`1e-2`) gain is already `0.98`, steering $\eta=1.25$ over-amplifies planning gain—confirming Reacher's `1e-3` gain gap is a frozen-encoder artifact! |
+
+![Stage 3 Dose-Response](our_Research_viz_res/23_reacher_stage3_cem_dose_response.png)
 
 ---
 
-## 2. What Experiments Are Left (Actionable Next Steps)
+## 3. What Remains Before Paper Freeze (Stage 3B & Writing)
 
-### Priority 1 — WorldModelLens integration ✅
-The `LeWMAdapter` contribution has been merged upstream. All teammates
-install the same pinned revision through the shared project requirements.
+Only **one focused experimental block** remains before freezing figures and writing the 8-page ICWM 2027 manuscript:
 
-### Priority 2 — Closed-Loop CEM Causal Verification on Reacher (`scripts/intervene_reacher_cem.py`)
-- **Goal:** Close Section 4 of `2610.31716` by proving the localized `L3–L4` AdaLN circuit causally drives **closed-loop planning**, not just offline Jacobians.
-- **Experiment:** Run 50 locked Reacher CEM episodes (`artifacts/datasets/reacher_random_eval.h5`) × 3 seeds using `adapter.adaln_intervention(...)`:
-  1. Baseline (`no intervention`, `80%` reference).
-  2. Single-layer & pair gate ablation (`gate=0`): **peak causal layers (`L3`, `L4`, `{L3, L4}`)** vs. **low-impact layers (`L0`, `L5`, `{L0, L5}`)**.
-  3. Non-oracle calibration-split gate steering (`η` fit strictly on training episodes).
-- **Output:** `artifacts/interventions/reacher_wape_cem.json` + CEM bar/trajectory figure in `our_Research_viz_res/`.
-
-### Priority 3 — Stage 2: Scale Everything to OGBench Cube (`N = 500`, `d_a = 5`)
-- **Checkpoint & Env:** Download frozen `quentinll/lewm-cube`, install `ogbench==1.2.1` alongside pinned `mujoco==3.11.0`.
-- **Step 2A — Build Cube Bank & Reproduce `2610.31716` (`scripts/reproduce_cube_2610.py`):**
-  - Implement Appendix D.4 replay verification gates (`qpos/qvel < 1e-12`, 1-level RGB & 1% response gates, exact held-out seed `20261021 + sample_id`).
-  - **Pass criterion:** $\epsilon=10^{-3}$: $D_G \approx 0.508$, $\theta_1 \approx 41.5^\circ$, Top-2 $\approx 40.3^\circ$, $\kappa_{\text{env}} \approx 2.84\times 10^3$, $\kappa_{\text{model}} \approx 1.07\times 10^4$, Model WAPE $\approx 56.4\%$ (Oracle $\approx 32.3\%$); $\epsilon=10^{-2}$: $D_G \approx 0.271$, $\theta_1 \approx 21.0^\circ$.
-  - Save `artifacts/banks/cube_anchors_v1.npz` + `artifacts/cube_2610_repro_n500.json`.
-- **Step 2B — Run Extensions 1–4 on Cube:**
-  - `stage2_localize_encoder_cube.py` → localize Cube's `0.08 → 0.49` (`39.0°`) encoder jump.
-  - `stage2_localize_predictor_cube.py` → localize **where Cube's `4×` `κ` amplification and `50%` gain drop happen** + check signed alignment (`cos_signed`, `c1..c5`)!
-  - `stage2_adaln_patching_cube.py` → necessity/sufficiency/prefix/suffix + **non-oracle calibration-split AdaLN gate steering** attacking Cube's 24.1-pt WAPE gain gap!
-
-### Priority 4 — Stage 3: Cube Closed-Loop CEM, Controls & Paper Drafting
-- Closed-loop Cube CEM (50 locked episodes × 3 seeds) under peak vs. non-peak AdaLN ablations & non-oracle gain steering.
-- **Residual Tuned-Lens control:** Fit `pred_proj(norm(h + W_l h + b_l))` on disjoint training episodes (since linear `AffineTunedLens` underfit nonlinear `pred_proj` on Reacher).
-- *(Optional stretch)* Push-T (`d_a=2`, contact-rich) or Sub-JEPA (`intcomp/sub-jepa`) cross-checkpoint comparison.
-- Generate combined Reacher + Cube publication figures via `icwm.plots` and draft the 8-page ICWM 2027 paper.
+1. **Chunked 50-Episode Locked Cube CEM Baseline**
+   - Re-run `scripts/eval_cube_cem.py --chunk-size 20 --num-eval 50 --eval-seed 42` (PR #5 already added `--chunk-size` and `LeWMAdapter` wiring; current `cube_cem_eval.json` is `20` episodes = `65.0%`).
+2. **Closed-Loop Double Dissociation on Cube & Push-T (using shared `icwm/interventions.py`)**
+   - **Cube (`N=50` locked):** `action_clamp` & `block_ablate` on **early peak `{L1, L2}` (`47.5%`)** vs. **late low `{L4, L5}`**, PLUS **non-oracle gate steering (`η ∈ {1.25, 1.5, 2.25}`)** — directly testing whether fixing Cube's *genuine* macroscopic gain attenuation (`0.83` at `1e-2`, `~0.50` at `1e-3`) improves closed-loop Cube CEM (in sharp contrast to Reacher where `η=1.25` hurt!).
+   - **Push-T (`N=50` locked):** `action_clamp` & `block_ablate` on **late peak `{L4, L5}` (`43.3%`, Contact `49.4%`)** vs. **early low `{L0, L1}`**, PLUS steering `η ∈ {1.25, 1.8}`.
+   - *(Why this is the killer paper result:)* Together with Reacher (`{L3, L4}` vs `{L0, L5}`), **Cube (`{L1, L2}` peak) vs. Push-T (`{L4, L5}` peak)** gives a **closed-loop cross-environment double dissociation** proving the localized AdaLN circuits are task-specific and causally control planning!
+   - *(Optional quick check)* Two-Rooms `{L3, L4}` vs `{L0, L5}` (fast 2D env, baseline `94%`) + Cube single-layer `L1` steering `η ∈ {5.0, 6.0}` ceiling check.
+3. **Final Paper Assembly**
+   - Generate a unified cross-environment comparison figure (4-env AdaLN profiles + closed-loop double dissociation) and draft the 8-page ICWM 2027 paper (outline in [`docs/RESEARCH.md`](docs/RESEARCH.md)).
 
 ---
 
-## 3. Repository Layout
+## 4. Repository Layout
 
 ```text
 ICWM/
-├── README.md                          # Complete status, findings, setup & next steps
-├──	requirements.txt				   # Pinned Python dependencies
+├── README.md                              # Project overview, findings, setup & remaining tasks
+├── requirements.txt                       # General Python 3.10 deps (pins WorldModelLens@a7ce31f)
+├── requirements-cube-cu130.txt            # Reproducible Linux/CUDA 13.0 Cube lockfile
 ├── docs/
-│	├── RESEARCH.md                    # Full ICWM 2027 plan, equations, gates & 4-person split
-│	└── AUDIT.md              	
-├── icwm/                              # ICWM-specific analysis & plotting package
-│   ├── __init__.py
-│   ├── action_geometry.py             # Gram D_G, signed cosine, WAPE, Tuned-Lens, CounterfactualBank
-│   └── plots.py                       # 5 publication figure builders (Reacher, Cube, Push-T)
-├── scripts/
-│   ├── eval_reacher_cem.py            # Frozen LeWM native CEM planning reproduction (80% / 50 eps)
-│   ├── reproduce_reacher_2610.py      # arXiv:2610.31716 baseline reproduction + Reacher bank builder
-│   ├── stage1_localize_encoder.py     # Extension 1: ViT-tiny encoder depth & blur scan
-│   ├── stage1_localize_predictor.py   # Extensions 2 & 3: Predictor depth, Logit/Tuned-Lens & signed cosine
-│   ├── stage1_adaln_patching.py       # Extension 4: AdaLN necessity/sufficiency/prefix/suffix & steering
-│   └── render_stage1_plots.py         # Re-render all Stage 1 figures into our_Research_viz_res/
-├── tests/
-│   └── test_icwm_analysis.py          # Unit & bank-parity tests for icwm/ (7/7 passing)
-├── artifacts/                         # Lightweight JSON result reports + provenance (tracked in git)
-│   ├── reacher_cem_eval_50_lossless.json
-│   ├── reacher_2610_repro_n458.json
-│   ├── reacher_stage1_encoder.json
-│   ├── reacher_stage1_predictor.json
-│   └── patching/reacher_adaln_patch.json
-│   # Gitignored (large regenerable binaries): artifacts/datasets/*.h5, banks/*.npz, caches/*.npz
-├── our_Research_viz_res/              # All 5 publication figures (300 DPI PNG + vector PDF)
-└── papers/                            # Anchor paper (LocalActionGeometry_2610.31716.pdf) & references
+│   ├── RESEARCH.md                        # Full ICWM 2027 program, equations & team split
+│   ├── CUBE_PIPELINE.md                   # OGBench Cube setup, parity gates & caveats
+│   ├── PUSHT_PIPELINE.md                  # Push-T setup, Contact stratification & shifted eps grid
+│   ├── TWOROOMS_PIPELINE.md               # Two-Rooms setup, Wall-Contact & interior resampling
+│   └── AUDIT.md                           # Initial pre-PR #88 WorldModelLens design audit
+├── icwm/                                  # Shared ICWM analysis, interventions & plotting package
+│   ├── action_geometry.py                 # D_G, θ₁, top-k, κ, signed cosine, WAPE, ICC, Tuned-Lens, banks
+│   ├── interventions.py                   # action_clamp, action_scale (λ), block_ablate, gate_scale (η)
+│   ├── plots.py                           # Camera-ready figure builders (Stages 1–3)
+│   └── wml_support.py                     # --trust-config flag & WorldModelLens revision helper
+├── scripts/                               # 29 reproducible scripts across Reacher, Cube, Push-T, Two-Rooms
+│   ├── eval_{reacher,cube,pusht,tworooms}_cem.py
+│   ├── prepare_dataset_{cube,pusht,tworooms}.py & prepare_checkpoint_cube.py
+│   ├── reproduce_{reacher_2610,cube_2610,pusht,tworooms}.py
+│   ├── stage1_{localize_encoder,localize_predictor,adaln_patching}.py
+│   ├── stage2_{localize_encoder,localize_predictor,adaln_patching}_{cube,pusht,tworooms}.py
+│   ├── stage3_reacher_cem_interventions.py
+│   └── render_{stage1,stage2_cube,stage2_pusht,stage2_tworooms,stage3_reacher}_plots.py
+├── tests/                                 # 8 unit & consistency test suites (all passing)
+│   ├── test_artifact_json_consistency.py  # Cross-env JSON parity & invariant checks
+│   ├── test_icwm_analysis.py              # Core action-geometry unit tests
+│   ├── test_interventions.py              # action_clamp vs block_ablate dissociation invariants
+│   └── test_{reacher,cube,pusht,tworooms}_analysis.py & test_prepare_checkpoint_cube.py
+├── artifacts/                             # Tracked JSON reports & provenance (large .h5/.npz gitignored)
+│   ├── {reacher,cube,pusht,tworooms}_*.json
+│   ├── patching/{reacher,cube,pusht,tworooms}_adaln_patch.json
+│   └── interventions/reacher_cem_interventions_n50.json
+├── our_Research_viz_res/                  # 24 publication figures (00_–23_, 300 DPI PNG + vector PDF)
+└── papers/                                # Anchor paper (2610.31716) & related JEPA papers
 ```
-
-> **Note:** Virtual environments, model checkpoints and optional external source checkouts are intentionally excluded from version control.
-> WorldModelLens is installed automatically through the project requirements.
 
 ---
 
-## 4. Complete Teammate Setup Guide (Windows / Linux / macOS)
+## 5. Teammate Setup & Verification Guide
 
-### Step 1 — Clone this repo & create a Python 3.10 environment
+### Step 1 — Clone & create Python 3.10 environment
 ```bash
 git clone https://github.com/Hindolch/icwm.git
 cd icwm
-
-# Create Python 3.10 venv (using uv — recommended; or python3.10 -m venv .venv)
 uv venv --python 3.10 .venv
-
-# Activate:
-#   Windows PowerShell: .\.venv\Scripts\Activate.ps1
-#   Linux / macOS:      source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Linux / macOS:      source .venv/bin/activate
 ```
 
-### Step 2 — Install dependencies
-
-Git and uv are required for installation. WorldModelLens is installed directly from GitHub at the commit pinned in `requirements.txt`.
-
-For the general project environment:
-
+### Step 2 — Install pinned dependencies (includes upstream `WorldModelLens@a7ce31f`)
 ```bash
+# General environment (Reacher, Push-T, Two-Rooms):
 uv pip install -r requirements.txt
 uv pip check
+
+# Or reproducible Linux + CUDA 13.0 Cube environment:
+# uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
 ```
+*(If PyTorch installs CPU-only on Windows, reinstall CUDA wheels for `torch` + `torchvision`, keeping `mujoco==3.11.0` and `dm-control==1.0.44` pinned.)*
 
-For the reproducible Cube environment (Linux, Python 3.10, CUDA 13.0), use the dedicated lockfile instead:
-
-```bash
-uv pip install --torch-backend=cu130 -r requirements-cube-cu130.txt
-uv pip check
-```
-
-See the [Cube pipeline guide](docs/CUBE_PIPELINE.md) for detailed environment setup and checkpoint preparation.
-
-### Step 3 — Verify WorldModelLens
-
-Verify that the LeWM adapter is available:
-
+### Step 3 — Verify installation & run full offline test suite
 ```bash
 python -c "from world_model_lens.backends import LeWMAdapter; print(LeWMAdapter)"
+python -m unittest discover -s tests -v
 ```
 
-A separate WorldModelLens checkout is only required for running its upstream test suite or contributing to its development.
+### Step 4 — Reproduce Reacher (Stage 1 + Stage 3) or Cube / Push-T / Two-Rooms (Stage 2)
+> **Checkpoint security:** Review a checkpoint's `config.json` before passing `--trust-config`.
 
-### Step 4 — Download frozen LeWM Reacher checkpoint
-Download [`quentinll/lewm-reacher`](https://huggingface.co/quentinll/lewm-reacher) (`config.json` + `weights.pt`, ~72 MB) into `./lewm-reacher/`:
 ```bash
+# Download frozen Reacher checkpoint (~72 MB)
 huggingface-cli download quentinll/lewm-reacher config.json weights.pt --local-dir ./lewm-reacher
-```
 
-> **Checkpoint security:** WorldModelLens uses Hydra to instantiate checkpoint configurations, which can execute Python code. Review the checkpoint's `config.json`, including nested Hydra targets, before passing `--trust-config`. Only use checkpoints from trusted sources.
-
-### Step 5 — Verify ICWM unit tests & regenerate banks/results/figures
-```bash
-# Run ICWM analysis & plotting unit tests
-python tests/test_icwm_analysis.py -v
-
-# 1. Reproduce frozen LeWM CEM planning on 50 Reacher episodes (~6 min on 4GB GPU)
-python scripts/eval_reacher_cem.py --num-eval 50 --out-json artifacts/reacher_cem_eval_50_lossless.json
-
-# 2. Reproduce arXiv:2610.31716 on 458 Reacher anchors + build local bank (~5 min)
+# Stage 1 Reacher localization & plots
 python scripts/reproduce_reacher_2610.py --num-anchors 458 --save-bank artifacts/banks/reacher_anchors_v1.npz
-
-# Verify Reacher checkpoint parity using the reviewed checkpoint
-ICWM_TRUSTED_LEWM_DIR="$PWD/lewm-reacher" python tests/test_reacher_analysis.py -v
-
-# 3. Stage 1 / Extension 1: Encoder-depth scale-curvature & blur scan (~3 min)
 python scripts/stage1_localize_encoder.py --trust-config
-
-# 4. Stage 1 / Extensions 2 & 3: Predictor-depth & Signed Jacobian Alignment (~1 min)
 python scripts/stage1_localize_predictor.py --trust-config
-
-# 5. Stage 1 / Extension 4: Causal AdaLN action-path patching (~1 min)
 python scripts/stage1_adaln_patching.py --trust-config
-
-# 6. Re-render all 5 publication figures into our_Research_viz_res/ (~15 sec)
 python scripts/render_stage1_plots.py
+
+# Stage 3 Reacher closed-loop CEM causal dissociation & dose-response (crash-safe resume)
+python scripts/stage3_reacher_cem_interventions.py --trust-config --suite single_layers --num-eval 50
+python scripts/stage3_reacher_cem_interventions.py --trust-config --suite pairs --num-eval 50
+python scripts/stage3_reacher_cem_interventions.py --trust-config --suite dose_core --num-eval 50
+python scripts/render_stage3_reacher_plots.py
 ```
+For **Cube**, **Push-T**, and **Two-Rooms** dataset prep & commands, see [`docs/CUBE_PIPELINE.md`](docs/CUBE_PIPELINE.md), [`docs/PUSHT_PIPELINE.md`](docs/PUSHT_PIPELINE.md), and [`docs/TWOROOMS_PIPELINE.md`](docs/TWOROOMS_PIPELINE.md).
 
 ---
 
-## 5. Saved Stage 1 Figures (`our_Research_viz_res/`)
+## 6. Saved Figures Inventory (`our_Research_viz_res/`)
 
-| Figure | File | What It Shows |
-|---|---|---|
-| **Overview** | [`00_reacher_stage1_executive_dashboard.png`](our_Research_viz_res/00_reacher_stage1_executive_dashboard.png) | 4-panel executive summary across Encoder, Predictor, AdaLN Circuit & Projector `κ` |
-| **Baseline** | [`01_reacher_baseline_reproduction_2610.png`](our_Research_viz_res/01_reacher_baseline_reproduction_2610.png) | Exact parity with `arXiv:2610.31716` Tables 1–3, null baselines, signed cosine & WAPE |
-| **Ext. 1** | [`02_reacher_ext1_encoder_scale_curvature.png`](our_Research_viz_res/02_reacher_ext1_encoder_scale_curvature.png) | Patch tokens (flat) vs. late-CLS (`L9–L11`) jump, pixel-to-pose handoff, `κ`, blur check |
-| **Ext. 2 & 3** | [`03_reacher_ext2_ext3_predictor_depth_signed.png`](our_Research_viz_res/03_reacher_ext2_ext3_predictor_depth_signed.png) | Raw Gram (`act.embed → L0` pose lock), ODE-like gain, zero sign flips, `pred_proj` `κ` jump |
-| **Ext. 4** | [`04_reacher_ext4_adaln_patching_circuit.png`](our_Research_viz_res/04_reacher_ext4_adaln_patching_circuit.png) | Additive superposition (`Σ=1.01`, `L3–L4` peak `44.3%`), prefix/suffix, gate ablation & steering |
-
-*(Vector `.pdf` versions of all 5 figures are stored alongside the 300 DPI `.png` files for direct LaTeX inclusion.)*
+- **Reacher (Stage 1 & Stage 3):** `00_` Executive Dashboard · `01_` `2610.31716` Baseline · `02_` Ext. 1 Encoder · `03_` Ext. 2–3 Predictor · `04_` Ext. 4 AdaLN Patching · **`22_` Stage 3 CEM Causal Dissociation** · **`23_` Stage 3 CEM Dose-Response & Steering**
+- **OGBench Cube (Stage 2):** `05_` Executive Dashboard · `06_` `2610.31716` Baseline · `07_` Ext. 1 Encoder · `08_` Ext. 2–3 Predictor · `09_` Ext. 4 AdaLN Patching
+- **Push-T (Stage 2):** `10_` Executive Dashboard · `11_` Baseline · `12_` Ext. 1 Encoder · `13_` Ext. 2–3 Predictor · `14_` Ext. 4 AdaLN Patching · `15_` Free-Space vs. Contact
+- **Two-Rooms (Stage 2):** `16_` Executive Dashboard · `17_` Baseline · `18_` Ext. 1 Encoder · `19_` Ext. 2–3 Predictor · `20_` Ext. 4 AdaLN Patching · `21_` Free-Space vs. Wall-Contact
 
 ---
 
-## 6. Critical Engineering Gotchas (Already Solved — Don't Re-Hit!)
+## 7. Critical Engineering Gotchas (Already Solved — Don't Re-Hit!)
 
-1. **Pin `mujoco==3.11.0` AND `dm-control==1.0.44`:** MuJoCo `3.17.0` drops Reacher's 2×2 checkerboard floor texture, breaking encoder BatchNorm stats and tanking CEM/Gram parity. `mujoco==3.11.0` with `dm-control==1.0.50` raises an XML texture schema error—both must be pinned together.
-2. **Use ImageNet normalization (`mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]`):** Never use `0.5/0.5`—it silently corrupts encoder embeddings and breaks `enc.proj` parity.
-3. **`transformers >= 5.x` ViT key remap:** Official `quentinll/lewm-*` checkpoints use `transformers` v4 ViT keys (`encoder.encoder.layer.*`). `LeWMAdapter.from_checkpoint(...)` automatically remaps them bit-exactly (`max_abs_diff == 0.0`).
-4. **Use lossless HDF5 (never PIL JPEG q=75) for CEM goal datasets:** Lossy JPEG injects `0.0236` embedding MSE into goal frames—larger than Reacher's `0.05 rad` `qpos_match` threshold—dropping CEM success from `80%` to `70%`.
-5. **Rendering backend:** On Windows, leave `MUJOCO_GL` unset (auto-selects `glfw`; `MUJOCO_GL=egl` is Linux-only). Always `.copy()` `env.render()` arrays before wrapping in `tv_tensors.Image` (negative strides).
-6. **Per-anchor reset & snapshot restore:** Reset `env.reset(seed=0)` per anchor (prevents Gymnasium's `max_episode_steps=300` wraparound) and restore via `mujoco.mj_copyData` without an extra `mj_forward` to preserve `0` pixel drift and `< 1e-4` Gram parity across all 458 anchors.
+1. **Pin `mujoco==3.11.0` AND `dm-control==1.0.44`:** MuJoCo `3.17.0` drops Reacher's checkerboard floor; `mujoco==3.11.0` + `dm-control==1.0.50` triggers a texture XML schema error.
+2. **Use ImageNet normalization (`[0.485, 0.456, 0.406] / [0.229, 0.224, 0.225]`):** Never `0.5/0.5`.
+3. **Use lossless HDF5 (never PIL JPEG q=75)** for CEM goal datasets (JPEG injects `0.0236` MSE > `0.05 rad` Reacher threshold).
+4. **Windows vs. Linux MuJoCo GL:** Leave `MUJOCO_GL` unset on Windows (`glfw`); use `MUJOCO_GL=egl` on Linux/Colab and chunk Cube CEM with `--chunk-size 20`.
+5. **Environment visual parity:** On Cube, hide target-cube markers (`rgba[3]=0`, `_visualize_info=False`); on Push-T, keep `with_target=True` and fresh `env.reset(seed=0)` per branch; on Two-Rooms, use `render_target=0`.
+6. **Transparent Stage 2 notes for Appendix:** Cube EGL can have `±1` RGB rounding (`max_ctx_pix_diff=1`, `qpos/qvel=0.0`); Push-T uses a `3×` shifted grid (`3e-3, 1e-2, 3e-2`) to stay above rasterization deadzones; Two-Rooms resamples interior branch actions (`U(-0.99, 0.99)²`) because `87.2%` of dataset actions saturate `±1.0`.

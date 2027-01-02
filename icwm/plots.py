@@ -994,10 +994,289 @@ def plot_stage1_mechanistic_dashboard(
     return fig
 
 
+# ---------------------------------------------------------------------------
+# 6. Stage 3 — Closed-Loop CEM Causal Dissociation & Dose-Response Figures
+# ---------------------------------------------------------------------------
+
+
+def plot_stage3_cem_dissociation(
+    stage3_report: Dict[str, Any],
+    patch_report: Dict[str, Any],
+    env_name: str = "Reacher",
+    output_path: Optional[Union[str, Path]] = None,
+    save_pdf: bool = False,
+) -> Figure:
+    """4-panel Stage 3 causal dissociation figure: Manipulation Check, 6-Layer Correlation,
+    and Matched-Subset Pair/Triple Closed-Loop CEM Separation."""
+    _apply_pub_style()
+    conds = stage3_report["conditions"]
+    mchk = stage3_report["manipulation_check"]["conditions"]
+    corrs = stage3_report.get("offline_online_correlations") or {}
+    n_eval = stage3_report.get("provenance", {}).get("num_eval", 50)
+    layers = [f"L{i}" for i in range(6)]
+    x = np.arange(6)
+
+    fig, axes = plt.subplots(2, 2, figsize=(16.0, 9.6))
+    fig.suptitle(
+        f"Stage 3: Closed-Loop CEM Causal Dissociation — Action Processing vs. General Computation ({env_name}, N={n_eval} Locked Eps)",
+        fontsize=13.5,
+        fontweight="bold",
+        y=0.99,
+    )
+
+    # Panel A: Manipulation Check — Neutral State Drift vs Real-Action 5-Step MSE
+    ax = axes[0, 0]
+    true5_ac = [mchk[f"action_clamp_L{i}"]["true_act_5step_mse"] for i in range(6)]
+    true5_ba = [mchk[f"block_ablate_L{i}"]["true_act_5step_mse"] for i in range(6)]
+    neut5_ba = [mchk[f"block_ablate_L{i}"]["neutral_drift_5step_mse"] * 1e3 for i in range(6)]
+    base_t5 = mchk["baseline"]["true_act_5step_mse"]
+
+    w = 0.36
+    ax.bar(x - w / 2, true5_ac, width=w, color=PALETTE["blue"], label="Action Clamp: Real-Act 5-Step MSE")
+    ax.bar(x + w / 2, true5_ba, width=w, color=PALETTE["purple"], alpha=0.85, label="Block Ablate: Real-Act 5-Step MSE")
+    ax.axhline(base_t5, color=PALETTE["slate"], linestyle="--", lw=1.4, label=f"Baseline 5-Step MSE ({base_t5:.3f})")
+    ax.set_xticks(x)
+    ax.set_xticklabels(layers)
+    ax.set_ylabel("Real-Trajectory 5-Step Rollout MSE ↓")
+    ax.set_ylim(0, max(true5_ac) * 1.36)
+
+    ax2 = ax.twinx()
+    ax2.spines["top"].set_visible(False)
+    ax2.grid(False)
+    ax2.plot(x, neut5_ba, "-o", color=PALETTE["orange"], lw=2.3, ms=6.5, label="Block Ablate: Neutral State Drift (×10⁻³)")
+    ax2.axhline(0.0, color=PALETTE["teal"], linestyle=":", lw=1.8, label="Action Clamp: Neutral Drift (~3×10⁻¹⁴ ≈ 0)")
+    ax2.set_ylabel("Neutral-Action State Drift (×10⁻³ MSE)", color=PALETTE["orange"])
+    ax2.set_ylim(-1.0, max(neut5_ba) * 1.38)
+
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper left", fontsize=7.6)
+    ax.set_title("A. Manipulation Check: L3–L4 Are Action-Specialized; L5 Is State-Specialized")
+
+    # Panel B: 6-Layer Offline Necessity vs Closed-Loop Mean qpos L2
+    ax = axes[0, 1]
+    off_nec = [
+        1.0 - patch_report["single_layer_necessity"][f"drop_L{i}"]["metrics"]["0.01"]["norm_frac_of_full_median"]
+        for i in range(6)
+    ]
+    ac_l2 = [conds[f"action_clamp_L{i}"]["final_qpos_l2_mean"] for i in range(6)]
+    ba_l2 = [conds[f"block_ablate_L{i}"]["final_qpos_l2_mean"] for i in range(6)]
+    base_l2 = conds["baseline"]["final_qpos_l2_mean"]
+
+    ax.axvspan(1.6, 4.4, color=PALETTE["amber"], alpha=0.10, label="Mid control core (L2–L4)")
+    ax.plot(x, ac_l2, "-o", color=PALETTE["blue"], lw=2.4, ms=7, label="Action Clamp: Closed-Loop Mean qpos L2 ↑error")
+    ax.plot(x, ba_l2, "--s", color=PALETTE["purple"], lw=2.2, ms=6.5, label="Block Ablate: Closed-Loop Mean qpos L2 ↑error")
+    ax.axhline(base_l2, color=PALETTE["slate"], linestyle=":", lw=1.4, label=f"Baseline Mean qpos L2 ({base_l2:.4f} rad)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(layers)
+    ax.set_ylabel("Closed-Loop Mean Final qpos L2 Error (rad)")
+    ax.set_ylim(0.048, max(max(ac_l2), max(ba_l2)) * 1.18)
+
+    ax2 = ax.twinx()
+    ax2.spines["top"].set_visible(False)
+    ax2.grid(False)
+    ax2.plot(x, off_nec, ":^", color=PALETTE["teal"], lw=2.1, ms=6.5, label="Offline Action Necessity (1 − ‖J₋ₗ‖/‖J‖)")
+    ax2.set_ylabel("Offline Action Necessity Loss", color=PALETTE["teal"])
+    ax2.set_ylim(0.08, max(off_nec) * 1.28)
+
+    if corrs:
+        c_ac = corrs["corr_offline_nec_vs_action_clamp_qpos_l2"]
+        c_ba = corrs["corr_offline_nec_vs_block_ablate_qpos_l2"]
+        ax.text(
+            0.03, 0.05,
+            f"6-Layer Offline ↔ Closed-Loop Error:\n"
+            f"  Action Clamp: ρ = {c_ac['spearman']:+.2f}, r = {c_ac['pearson']:+.2f}\n"
+            f"  Block Ablate: ρ = {c_ba['spearman']:+.2f}, r = {c_ba['pearson']:+.2f}",
+            transform=ax.transAxes, fontsize=8.3, fontweight="bold",
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="#E8F5E9", edgecolor=PALETTE["teal"]),
+        )
+
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper left", fontsize=7.6)
+    ax.set_title("B. Offline Action Sensitivity Strongly Predicts Closed-Loop Control Error")
+
+    # Panel C: Matched Pair & Triple Success Rate (%) with 95% CI
+    ax = axes[1, 0]
+    subset_labels = ["Baseline\n(Full 6L)", "Low Pair\n{L0, L5}", "Peak Pair\n{L3, L4}", "Bot-3\n{L0,L1,L5}", "Top-3\n{L2,L3,L4}"]
+    ac_keys = ["baseline", "action_clamp_low_L0_L5", "action_clamp_peak_L3_L4", "action_clamp_bot3_L0_L1_L5", "action_clamp_top3_L2_L3_L4"]
+    ba_keys = ["baseline", "block_ablate_low_L0_L5", "block_ablate_peak_L3_L4", "block_ablate_bot3_L0_L1_L5", "block_ablate_top3_L2_L3_L4"]
+    xs = np.arange(len(subset_labels))
+    w = 0.36
+
+    ac_sr = [conds[k]["success_rate"] for k in ac_keys]
+    ba_sr = [conds[k]["success_rate"] for k in ba_keys]
+    ac_ci = _ci_err(ac_sr, [conds[k]["success_rate_ci95"] for k in ac_keys])
+    ba_ci = _ci_err(ba_sr, [conds[k]["success_rate_ci95"] for k in ba_keys])
+
+    # Baseline single centered bar; pairs/triples side-by-side
+    ax.bar(0, ac_sr[0], width=0.52, color=PALETTE["slate"], yerr=ac_ci[:, :1], capsize=4, label="Baseline (80.0%)")
+    ax.bar(xs[1:] - w / 2, ac_sr[1:], width=w, color=PALETTE["blue"], yerr=ac_ci[:, 1:], capsize=3.5, label="Action Clamp (action path only)")
+    ax.bar(xs[1:] + w / 2, ba_sr[1:], width=w, color=PALETTE["purple"], alpha=0.88, yerr=ba_ci[:, 1:], capsize=3.5, label="Block Ablate (full block gate=0)")
+
+    ax.text(0, ac_sr[0] + ac_ci[1, 0] + 2.0, f"{ac_sr[0]:.0f}%", ha="center", fontsize=8.8, fontweight="bold", color=PALETTE["slate"])
+    for i in range(1, len(xs)):
+        ax.text(xs[i] - w / 2, ac_sr[i] + ac_ci[1, i] + 1.8, f"{ac_sr[i]:.0f}%", ha="center", fontsize=8.4, fontweight="bold", color=PALETTE["blue"])
+        ax.text(xs[i] + w / 2, ba_sr[i] + ba_ci[1, i] + 1.8, f"{ba_sr[i]:.0f}%", ha="center", fontsize=8.4, fontweight="bold", color=PALETTE["purple"])
+
+    ax.axhline(ac_sr[0], color=PALETTE["slate"], linestyle=":", lw=1.2, alpha=0.6)
+    ax.set_xticks(xs)
+    ax.set_xticklabels(subset_labels, fontsize=8.8)
+    ax.set_ylabel("Closed-Loop CEM Success Rate (%) ↑")
+    ax.set_ylim(0, 108)
+    ax.set_title("C. Matched Pairs & Triples: Pure Action Clamp Hurts Peak {L3,L4} Harder Than Gate=0")
+    ax.legend(loc="upper right", fontsize=8.0)
+
+    # Panel D: Matched Pair & Triple Mean qpos L2 Error
+    ax = axes[1, 1]
+    ac_err = [conds[k]["final_qpos_l2_mean"] for k in ac_keys]
+    ba_err = [conds[k]["final_qpos_l2_mean"] for k in ba_keys]
+
+    ax.bar(0, ac_err[0], width=0.52, color=PALETTE["slate"], label="Baseline (0.057 rad)")
+    ax.bar(xs[1:] - w / 2, ac_err[1:], width=w, color=PALETTE["blue"], label="Action Clamp: Mean qpos L2")
+    ax.bar(xs[1:] + w / 2, ba_err[1:], width=w, color=PALETTE["purple"], alpha=0.88, label="Block Ablate: Mean qpos L2")
+
+    ax.text(0, ac_err[0] + 0.010, f"{ac_err[0]:.3f}", ha="center", fontsize=8.4, fontweight="bold", color=PALETTE["slate"])
+    for i in range(1, len(xs)):
+        ax.text(xs[i] - w / 2, ac_err[i] + 0.010, f"{ac_err[i]:.3f}", ha="center", fontsize=8.3, fontweight="bold", color=PALETTE["blue"])
+        ax.text(xs[i] + w / 2, ba_err[i] + 0.010, f"{ba_err[i]:.3f}", ha="center", fontsize=8.3, fontweight="bold", color=PALETTE["purple"])
+
+    ax.annotate("3.0× worse error\nthan Low Pair!", xy=(2 - w / 2, ac_err[2]), xytext=(1.35, 0.29),
+                fontsize=8.6, fontweight="bold", color=PALETTE["crimson"],
+                arrowprops=dict(arrowstyle="->", color=PALETTE["crimson"], lw=1.3))
+    ax.set_xticks(xs)
+    ax.set_xticklabels(subset_labels, fontsize=8.8)
+    ax.set_ylabel("Closed-Loop Mean Final qpos L2 Error (rad) ↓")
+    ax.set_ylim(0, max(max(ac_err), max(ba_err)) * 1.22)
+    ax.set_title("D. Continuous Joint Error Amplifies Peak vs. Low Separation (3.0×–3.3×)")
+    ax.legend(loc="upper left", fontsize=8.2)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
+    _save_figure(fig, output_path, save_pdf=save_pdf)
+    return fig
+
+
+def plot_stage3_cem_dose_response(
+    stage3_report: Dict[str, Any],
+    env_name: str = "Reacher",
+    output_path: Optional[Union[str, Path]] = None,
+    save_pdf: bool = False,
+) -> Figure:
+    """2-panel Stage 3 intervention-strength dose-response & steering figure."""
+    _apply_pub_style()
+    conds = stage3_report["conditions"]
+    n_eval = stage3_report.get("provenance", {}).get("num_eval", 50)
+    base = conds["baseline"]
+
+    # Collect all-layer pure action-scale points (including baseline at lam=1.0)
+    lam_pts: List[Tuple[float, Dict[str, Any]]] = [(1.0, base)]
+    for k, v in conds.items():
+        if v.get("spec", {}).get("group") == "dose_action_all":
+            lam_pts.append((float(v["spec"]["strength"]), v))
+    lam_pts.sort(key=lambda t: t[0])
+
+    # Collect all-layer gate-scale points (including baseline at eta=1.0)
+    eta_pts: List[Tuple[float, Dict[str, Any]]] = [(1.0, base)]
+    for k, v in conds.items():
+        if v.get("spec", {}).get("group") == "dose_gate_all":
+            eta_pts.append((float(v["spec"]["strength"]), v))
+    eta_pts.sort(key=lambda t: t[0])
+
+    fig, axes = plt.subplots(1, 2, figsize=(15.0, 5.4))
+    fig.suptitle(
+        f"Stage 3: Closed-Loop CEM Dose-Response — Action-Path Strength (λ) & AdaLN Gate Steering (η) ({env_name}, N={n_eval})",
+        fontsize=13.2,
+        fontweight="bold",
+        y=1.02,
+    )
+
+    # Panel A: Pure Action-Path Strength lambda in [0, 1.5]
+    ax = axes[0]
+    lams = [p[0] for p in lam_pts]
+    l_sr = [p[1]["success_rate"] for p in lam_pts]
+    l_ci = _ci_err(l_sr, [p[1]["success_rate_ci95"] for p in lam_pts])
+    l_l2 = [p[1]["final_qpos_l2_mean"] for p in lam_pts]
+
+    ax.axvline(1.0, color=PALETTE["gray"], linestyle="--", lw=1.4, label="Unperturbed baseline (λ = 1.0)")
+    ax.errorbar(
+        lams, l_sr, yerr=l_ci, fmt="-o", color=PALETTE["blue"], lw=2.4, ms=7, capsize=4,
+        label="Closed-Loop CEM Success % (95% CI) ↑", zorder=5,
+    )
+    for lx, sy in zip(lams, l_sr):
+        off = (-18, 8) if lx in (0.0, 0.25) else (0, 14)
+        ax.annotate(f"{sy:.0f}%", (lx, sy), textcoords="offset points", xytext=off,
+                    ha="center", fontsize=8.5, fontweight="bold", color=PALETTE["blue"])
+    ax.set_xlabel("Action-Path Interpolation Strength  $\\lambda$  ($c_l \\leftarrow (1-\\lambda)c_l(0) + \\lambda c_l(a)$)")
+    ax.set_ylabel("Closed-Loop CEM Success Rate (%) ↑", color=PALETTE["blue"])
+    ax.set_ylim(-5, 112)
+    ax.set_xlim(-0.10, max(lams) + 0.14)
+
+    ax2 = ax.twinx()
+    ax2.spines["top"].set_visible(False)
+    ax2.grid(False)
+    ax2.plot(lams, l_l2, "--s", color=PALETTE["orange"], lw=2.2, ms=6.2, label="Mean Final qpos L2 Error (rad) ↓")
+    ax2.set_ylabel("Mean Final qpos L2 Error (rad) ↓", color=PALETTE["orange"])
+    ax2.set_ylim(-0.08, max(l_l2) * 1.25)
+
+    h1, lb1 = ax.get_legend_handles_labels()
+    h2, lb2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, lb1 + lb2, loc="upper right", fontsize=8.0)
+    ax.set_title("A. Pure Action-Path Dose-Response (All 6 Predictor Blocks)")
+
+    # Panel B: Gate Steering (eta) vs Pure Action Scaling (lambda) on matched range [0.5, 1.5]
+    ax = axes[1]
+    etas = [p[0] for p in eta_pts]
+    e_sr = [p[1]["success_rate"] for p in eta_pts]
+    e_ci = _ci_err(e_sr, [p[1]["success_rate_ci95"] for p in eta_pts])
+    e_l2 = [p[1]["final_qpos_l2_mean"] for p in eta_pts]
+
+    lam_sub = [p for p in lam_pts if p[0] >= 0.5]
+    ls_x = [p[0] for p in lam_sub]
+    ls_sr = [p[1]["success_rate"] for p in lam_sub]
+    ls_ci = _ci_err(ls_sr, [p[1]["success_rate_ci95"] for p in lam_sub])
+
+    ax.axvline(1.0, color=PALETTE["gray"], linestyle="--", lw=1.4, label="Baseline (scale = 1.0)")
+    ax.errorbar(
+        ls_x, ls_sr, yerr=ls_ci, fmt="-o", color=PALETTE["blue"], lw=2.3, ms=6.8, capsize=4,
+        label="Pure Action Scaling λ (state gates intact) ↑",
+    )
+    ax.errorbar(
+        etas, e_sr, yerr=e_ci, fmt="-s", color=PALETTE["purple"], lw=2.3, ms=6.8, capsize=4,
+        label="AdaLN Gate Steering η (scales state + action) ↑",
+    )
+    lam_map = dict(zip(ls_x, ls_sr))
+    eta_map = dict(zip(etas, e_sr))
+    for ex, ey in zip(etas, e_sr):
+        ly = lam_map.get(ex, ey)
+        y_off = 13 if ey > ly else (-17 if ey < ly else -18)
+        ax.annotate(f"{ey:.0f}%", (ex, ey), textcoords="offset points", xytext=(0, y_off),
+                    ha="center", fontsize=8.4, fontweight="bold", color=PALETTE["purple"])
+    for lx, ly in zip(ls_x, ls_sr):
+        if lx == 1.0:
+            continue
+        ey = eta_map.get(lx, ly)
+        y_off = -17 if ly < ey else 13
+        ax.annotate(f"{ly:.0f}%", (lx, ly), textcoords="offset points", xytext=(0, y_off),
+                    ha="center", fontsize=8.4, fontweight="bold", color=PALETTE["blue"])
+
+    ax.set_xlabel("Intervention Strength  ($\\lambda$ or $\\eta$, All 6 Predictor Blocks)")
+    ax.set_ylabel("Closed-Loop CEM Success Rate (%) ↑")
+    ax.set_ylim(0, 108)
+    ax.set_xlim(0.42, max(max(etas), max(ls_x)) + 0.10)
+    ax.set_title("B. Pure Action Scaling (λ) vs. AdaLN Gate Steering (η)")
+    ax.legend(loc="lower center", fontsize=8.2)
+
+    fig.tight_layout()
+    _save_figure(fig, output_path, save_pdf=save_pdf)
+    return fig
+
+
 __all__ = [
     "plot_baseline_reproduction",
     "plot_encoder_scale_curvature",
     "plot_predictor_depth_localization",
     "plot_adaln_patching_circuit",
     "plot_stage1_mechanistic_dashboard",
+    "plot_stage3_cem_dissociation",
+    "plot_stage3_cem_dose_response",
 ]

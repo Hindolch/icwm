@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from icwm.action_geometry import (
@@ -49,6 +50,40 @@ from icwm.wml_support import (
 from world_model_lens.backends import LeWMAdapter
 
 A_MIN, A_MAX = -1.0, 1.0
+
+
+def fit_residual_tuned_lens(
+    adapter: LeWMAdapter,
+    H_tr_np: np.ndarray,
+    Z_out_tr_np: np.ndarray,
+    device: str,
+    steps: int = 200,
+    lr: float = 1e-2,
+    weight_decay: float = 1e-1,
+) -> nn.Linear:
+    """Fit zero-initialized residual adapter ``delta(h) = W h + b`` so
+    ``adapter.logit_lens(h + delta(h)) ~= Z_out`` strictly on training episodes.
+    """
+    assert not adapter.model.training, "LeWMAdapter must remain in eval() mode!"
+    d_emb = H_tr_np.shape[1]
+    delta = nn.Linear(d_emb, d_emb, bias=True).to(device)
+    nn.init.zeros_(delta.weight)
+    nn.init.zeros_(delta.bias)
+
+    h_tr = torch.from_numpy(H_tr_np).to(device=device, dtype=torch.float32)
+    z_tr = torch.from_numpy(Z_out_tr_np).to(device=device, dtype=torch.float32)
+
+    opt = torch.optim.AdamW(delta.parameters(), lr=lr, weight_decay=weight_decay)
+    for _ in range(steps):
+        opt.zero_grad(set_to_none=True)
+        pred = adapter.logit_lens(h_tr + delta(h_tr))
+        loss = torch.mean((pred - z_tr) ** 2)
+        loss.backward()
+        opt.step()
+
+    delta.eval()
+    delta.requires_grad_(False)
+    return delta
 
 
 def file_sha256(path: Path) -> str:
@@ -273,6 +308,9 @@ def main() -> None:
 
     # Allocate caches
     H_base = np.empty((len(raw_stages), n_anchors, d_emb), dtype=np.float64)
+    H_pert_blocks = np.empty(
+        (len(tuned_stages), n_anchors, n_eps * 2 * d_a, d_emb), dtype=np.float32
+    )
     J_raw = np.empty((len(raw_stages), n_eps, n_anchors, d_emb, d_a), dtype=np.float64)
     J_logit = np.empty((len(logit_stages), n_eps, n_anchors, d_emb, d_a), dtype=np.float64)
 
@@ -291,6 +329,10 @@ def main() -> None:
         for s_idx, hname in enumerate(raw_stages):
             t_last = cache[hname][:, -1, :].reshape(bsz, n_seq, d_emb).double().cpu().numpy()
             H_base[s_idx, start:end] = t_last[:, 0, :]
+            if hname in tuned_stages:
+                H_pert_blocks[tuned_stages.index(hname), start:end] = t_last[:, 1:, :].astype(
+                    np.float32
+                )
             for e_idx in range(n_eps):
                 sub = t_last[:, 1 + 4 * e_idx : 1 + 4 * (e_idx + 1), :]  # (bsz, 4, 192)
                 for dim_i in range(d_a):
@@ -344,6 +386,45 @@ def main() -> None:
         tuned_r2_test[hname] = 1.0 - ss_res / ss_tot
         for e_idx in range(n_eps):
             J_tuned_test[t_idx, e_idx] = lens.transform_jacobian(J_raw[r_idx, e_idx, test_mask])
+
+    # Fit Residual Tuned-Lens strictly on training episodes: logit_lens(h + delta(h)) -> Z_out
+    # Matches Stage 2 Cube / Push-T / Two-Rooms protocol (R^2 > 0.99 at L5, zero simulator leakage).
+    J_res_tuned_test = np.empty(
+        (len(tuned_stages), n_eps, int(test_mask.sum()), d_emb, d_a), dtype=np.float64
+    )
+    res_tuned_r2_test = {}
+    test_idx = np.where(test_mask)[0]
+    for t_idx, hname in enumerate(tuned_stages):
+        r_idx = raw_stages.index(hname)
+        delta = fit_residual_tuned_lens(
+            adapter, H_base[r_idx, train_mask], Z_out_base_tr, device=device
+        )
+        with torch.inference_mode():
+            h_te_base = torch.from_numpy(H_base[r_idx, test_mask]).to(
+                device=device, dtype=torch.float32
+            )
+            pred_te = adapter.logit_lens(h_te_base + delta(h_te_base)).double().cpu().numpy()
+            ss_res = float(np.sum((Z_out_base_te - pred_te) ** 2))
+            res_tuned_r2_test[hname] = 1.0 - ss_res / ss_tot
+
+            h_te_pert = torch.from_numpy(H_pert_blocks[t_idx, test_idx]).to(
+                device=device, dtype=torch.float32
+            )
+            n_te, n_p, _ = h_te_pert.shape
+            flat_p = h_te_pert.reshape(n_te * n_p, d_emb)
+            proj_p = (
+                adapter.logit_lens(flat_p + delta(flat_p))
+                .reshape(n_te, n_p, d_emb)
+                .double()
+                .cpu()
+                .numpy()
+            )
+            for e_idx in range(n_eps):
+                sub = proj_p[:, 4 * e_idx : 4 * (e_idx + 1), :]
+                for dim_i in range(d_a):
+                    J_res_tuned_test[t_idx, e_idx, :, :, dim_i] = (
+                        sub[:, 2 * dim_i, :] - sub[:, 2 * dim_i + 1, :]
+                    ) / (2.0 * h_vecs[e_idx, dim_i])
 
     # Precompute held-out U matrices per scale: (E, N, 8, 2)
     U_all = np.empty((n_eps, n_anchors, bank.v_heldout.shape[1], d_a), dtype=np.float64)
@@ -451,6 +532,30 @@ def main() -> None:
             "per_eps": per_eps_te,
         }
 
+    res_tuned_test_summary = {}
+    for t_idx, hname in enumerate(tuned_stages):
+        per_eps_te = {}
+        for e_idx, eps in enumerate(eps_grid):
+            per_eps_te[f"{eps:g}"] = evaluate_jacobians_against_env(
+                J_res_tuned_test[t_idx, e_idx],
+                bank.J_env_emb[e_idx, test_mask],
+                bank.J_mod_emb[e_idx, test_mask],
+                bank.G_env_emb[2, test_mask],
+                bank.G_env_pose[e_idx, test_mask],
+                U_all[e_idx, test_mask],
+                bank.r_emb_centered[e_idx, test_mask],
+                bank.r_emb_plus[e_idx, test_mask],
+                bank.r_emb_minus[e_idx, test_mask],
+                bank.episode_ids[test_mask],
+                te_dummy_tr,
+                te_dummy_tr,
+                compute_signed=True,
+            )
+        res_tuned_test_summary[hname] = {
+            "r2_to_pred_out_test": res_tuned_r2_test[hname],
+            "per_eps": per_eps_te,
+        }
+
     # Save .npz cache
     args.out_npz.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
@@ -466,6 +571,7 @@ def main() -> None:
         J_raw=J_raw,
         J_logit=J_logit,
         J_tuned_test=J_tuned_test,
+        J_res_tuned_test=J_res_tuned_test,
     )
 
     report = {
@@ -486,6 +592,7 @@ def main() -> None:
         "logit_lens_all": logit_summary,
         "logit_lens_test_split": logit_test_summary,
         "tuned_lens_test_split": tuned_test_summary,
+        "residual_tuned_lens_test_split": res_tuned_test_summary,
     }
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
