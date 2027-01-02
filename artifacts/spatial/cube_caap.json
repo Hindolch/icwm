@@ -3,7 +3,7 @@
     "script": "scripts/stage2b_spatial_caap.py",
     "mode": "full",
     "env": "cube",
-    "ckpt_dir": "/content/icwm/lewm-cube",
+    "ckpt_dir": "icwm/lewm-cube",
     "ckpt_weights_sha256": "2839a907362f403f9136383016e91774373a295d958ae75121791f22a9fddf89",
     "worldmodellens_revision": "pkg:0.2.0",
     "bank_path": "artifacts/banks/caap500_cube_anchors_v1.npz",

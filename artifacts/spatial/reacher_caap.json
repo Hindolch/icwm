@@ -3,7 +3,7 @@
     "script": "scripts/stage2b_spatial_caap.py",
     "mode": "full",
     "env": "reacher",
-    "ckpt_dir": "/content/icwm/lewm-reacher",
+    "ckpt_dir": "icwm/lewm-reacher",
     "ckpt_weights_sha256": "eb70b1fd5409f8f81875d62f5ee5a20dd220a3128a477de66b5760f475f0f469",
     "worldmodellens_revision": "pkg:0.2.0",
     "bank_path": "artifacts/banks/caap458_reacher_anchors_v1.npz",

@@ -3,7 +3,7 @@
     "script": "scripts/stage2b_spatial_caap.py",
     "mode": "full",
     "env": "pusht",
-    "ckpt_dir": "/content/icwm/lewm-pusht",
+    "ckpt_dir": "icwm/lewm-pusht",
     "ckpt_weights_sha256": "48938400ae3464c9680731287f583a9cb516f55a8ec64ea13a91be47fb15b607",
     "worldmodellens_revision": "pkg:0.2.0",
     "bank_path": "artifacts/banks/caap500_pusht_anchors_v1.npz",

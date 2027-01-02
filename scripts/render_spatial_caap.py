@@ -162,7 +162,7 @@ def main() -> None:
 
     json_path = REPO_ROOT / "artifacts" / "spatial" / f"{prefix}{args.env}_caap.json"
     npz_path = REPO_ROOT / "artifacts" / "caches" / f"{prefix}{args.env}_caap_maps.npz"
-    out_png = out_dir / f"{prefix}22_{args.env}_spatial_caap.png"
+    out_png = out_dir / f"{prefix}25_{args.env}_spatial_caap.png"
 
     report = json.loads(json_path.read_text(encoding="utf-8"))
     with np.load(npz_path) as d:

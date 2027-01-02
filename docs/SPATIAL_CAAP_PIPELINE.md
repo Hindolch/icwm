@@ -159,7 +159,7 @@ Each stage now locks one orthogonal piece of that answer:
 - [ ] Inspect `25_<env>_spatial_caap.png` (confirm clean green contours on Cube, `100%` stacked bars in Panel C, readable legends).
 
 ### Phase E — Archiving
-- [ ] Back up `artifacts/<env>_caap.json`, `artifacts/caches/<env>_caap_maps.npz`, and `our_Research_viz_res/22_<env>_spatial_caap.{png,pdf}`.
+- [ ] Back up `artifacts/<env>_caap.json`, `artifacts/caches/<env>_caap_maps.npz`, and `our_Research_viz_res/25_<env>_spatial_caap.{png,pdf}`.
 
 ---
 
